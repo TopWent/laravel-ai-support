@@ -1,0 +1,11 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    paths: [app, database, routes]
+    ignoreErrors:
+        - identifier: missingType.iterableValue
+        -
+            identifier: argument.type
+            path: app/Assistant/ClaudeClient.php

@@ -1,0 +1,43 @@
+name: laravel-ai-support-test
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: support_test
+      POSTGRES_USER: support
+      POSTGRES_PASSWORD: secret
+    tmpfs: /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support -h 127.0.0.1"]
+      interval: 1s
+      retries: 30
+
+  php: &php
+    build:
+      context: ./app
+      target: test
+    image: laravel-ai-support/app-test
+    environment: &php-env
+      DB_HOST: db
+      DB_USERNAME: support
+      DB_PASSWORD: secret
+    depends_on: &needs-db
+      db: {condition: service_healthy}
+
+  schema:
+    <<: *php
+    command: ["php", "artisan", "migrate", "--force"]
+    environment:
+      <<: *php-env
+      DB_DATABASE: ingest_test
+
+  go:
+    build:
+      context: ./ingest
+      target: test
+    image: laravel-ai-support/ingest-test
+    environment:
+      TEST_DATABASE_URL: postgres://support:secret@db:5432/ingest_test
+    depends_on:
+      schema: {condition: service_completed_successfully}

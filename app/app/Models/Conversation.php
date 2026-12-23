@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+
+/**
+ * @property User $user
+ * @property string $instructions
+ * @property list<array<string, mixed>> $tools
+ */
+class Conversation extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = ['tools' => 'array', 'handed_off_at' => 'immutable_datetime'];
+
+    /** @return BelongsTo<User, $this> */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** @return HasMany<Message, $this> */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class)->orderBy('id');
+    }
+
+    /** @return HasMany<Refund, $this> */
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(Refund::class)->orderBy('id');
+    }
+
+    /** @return HasManyThrough<ModelRequest, Message, $this> */
+    public function modelRequests(): HasManyThrough
+    {
+        return $this->hasManyThrough(ModelRequest::class, Message::class);
+    }
+
+    public function handOff(string $reason): void
+    {
+        if ($this->handed_off_at === null) {
+            $this->update(['handed_off_at' => now(), 'hand_off_reason' => $reason]);
+        }
+    }
+}

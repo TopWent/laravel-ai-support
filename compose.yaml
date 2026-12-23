@@ -1,0 +1,86 @@
+x-app: &app
+  build:
+    context: ./app
+  image: laravel-ai-support/app
+  environment: &app-env
+    APP_ENV: local
+    APP_DEBUG: "false"
+    APP_DEMO: "true"
+    APP_KEY: ${APP_KEY:-base64:ZGVtby1vbmx5LWtleS1jaGFuZ2UtbWUtMzItYnl0ZXM=}
+    APP_URL: http://localhost:${PORT:-8000}
+    DB_HOST: db
+    DB_DATABASE: support
+    DB_USERNAME: support
+    DB_PASSWORD: ${DB_PASSWORD:-secret}
+    EMBEDDINGS_URL: http://embeddings
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-6}
+    ASSISTANT_DAILY_BUDGET_USD: ${ASSISTANT_DAILY_BUDGET_USD:-20}
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: support
+      POSTGRES_USER: support
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U support -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    command: ["--model-id", "BAAI/bge-small-en-v1.5", "--auto-truncate"]
+    volumes:
+      - models:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:80/health"]
+      interval: 5s
+      retries: 60
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["php", "artisan", "migrate", "--seed", "--force"]
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    <<: *app
+    ports:
+      - "127.0.0.1:${PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO/dev/null", "http://127.0.0.1:8000/up"]
+      interval: 3s
+      retries: 20
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--tries=1", "--timeout=180", "--max-time=3600"]
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  ingest:
+    build: ./ingest
+    image: laravel-ai-support/ingest
+    environment:
+      DATABASE_URL: postgres://support:${DB_PASSWORD:-secret}@db:5432/support
+      EMBEDDINGS_URL: http://embeddings
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      embeddings: {condition: service_healthy}
+
+volumes:
+  db:
+  models:

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f compose.test.yaml run --build --rm php
+
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ingest/go.mod
+          cache-dependency-path: ingest/go.sum
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.12.2
+          working-directory: ingest
+      - run: docker compose -f compose.test.yaml run --build --rm go
+
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up --build --wait
+      - name: Wait for the index and check the search
+        run: |
+          for _ in $(seq 20); do
+            docker compose exec -T worker php artisan eval:retrieval --min-recall=0.9 && exit 0
+            sleep 3
+          done
+          exit 1
+      - if: failure()
+        run: docker compose logs --tail 100
