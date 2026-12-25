@@ -1,10 +1,12 @@
 # Laravel AI support
 
-Support chat for a small coffee shop. The assistant answers from the help articles, looks up the customer's orders and sends refund requests. Staff approve the refunds.
+Support chat for an online coffee equipment shop. The assistant answers from the help articles, looks up orders and sends refund requests for staff to approve.
+
+PHP 8.4, Laravel 13, Livewire 4, Go 1.27, PostgreSQL 18 with pgvector, Claude Opus 5.6.
 
 ![Chat, refund request and approval](docs/demo.gif)
 
-Recorded without an API key, so the answers come from a few fixed rules and not from Claude.
+Recorded without an API key: the answers come from a few fixed rules, not from Claude.
 
 ## Run
 
@@ -12,9 +14,9 @@ Recorded without an API key, so the answers come from a few fixed rules and not 
 docker compose up --build --wait
 ```
 
-Open http://localhost:8000, demo accounts are on the login page. The first start downloads a 130 MB embedding model.
+Open http://localhost:8000. Demo accounts are on the login page.
 
-To talk to Claude, copy `.env.example` to `.env` and add your `ANTHROPIC_API_KEY`. The default model, Claude Opus 5.6, requires 30-day data retention.
+To talk to Claude, copy `.env.example` to `.env`, add your `ANTHROPIC_API_KEY` and run the command again. On ARM, set `EMBEDDINGS_TAG` there before the first start.
 
 ## How it works
 
@@ -33,12 +35,11 @@ flowchart LR
 ```
 
 - Tools only see the orders of the logged-in customer.
-- The model can request a refund. PHP calculates the amount and a person approves it.
-- A retried payment uses the same idempotency key.
-- When the model fails or the daily budget is spent, the conversation goes to a person.
+- The model can only request a refund. PHP calculates the amount and a person approves it.
+- When the model fails or a daily budget is spent (per shop and per customer), the conversation goes to a person.
 - Staff see every tool call and the cost of each conversation.
 
-Design notes are in [docs/design.md](docs/design.md).
+More in [docs/design.md](docs/design.md).
 
 ## Tests
 
@@ -47,24 +48,19 @@ docker compose -f compose.test.yaml run --build --rm php
 docker compose -f compose.test.yaml run --build --rm go
 ```
 
-Search quality, 58 questions: the right article comes first in 45 and is in the top five in 54.
+Search is measured on 58 questions: the right article comes first in 47 and is in the top four in 55. The 25 test conversations with Claude need an API key and haven't been run yet.
 
 ```sh
 docker compose exec worker php artisan eval:retrieval
-```
-
-There are also 25 test conversations for the real model, including prompt injections. They need an API key and haven't been run yet.
-
-```sh
 docker compose exec worker php artisan eval:assistant
 ```
 
 ## Not done
 
-- Payments are a stub.
-- Handing over to a person only marks the conversation, no email is sent.
-- No streaming, the page polls.
-- A refund that fails eight times ends up in `failed_jobs` and nobody is notified.
+- Payments are a stub and no emails are sent.
+- No streaming; the page polls.
+- Nobody is notified when a payment fails; the refund goes back to the staff list.
 - Search works in English only.
+- The Docker setup is a local demo: known passwords, no sign-up, no HTTPS.
 
 MIT
