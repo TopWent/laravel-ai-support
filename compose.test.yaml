@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: secret
     tmpfs: /var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U support -h 127.0.0.1"]
+      test: ["CMD", "pg_isready", "-U", "support", "-h", "127.0.0.1"]
       interval: 1s
       retries: 30
 
@@ -22,7 +22,7 @@ services:
       DB_HOST: db
       DB_USERNAME: support
       DB_PASSWORD: secret
-    depends_on: &needs-db
+    depends_on:
       db: {condition: service_healthy}
 
   schema:

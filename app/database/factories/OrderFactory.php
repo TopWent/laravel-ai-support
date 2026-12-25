@@ -7,11 +7,7 @@ use App\Models\Order;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * A delivered order with two kettles at $80 and one scale at $45.
- *
- * @extends Factory<Order>
- */
+/** @extends Factory<Order> */
 class OrderFactory extends Factory
 {
     public function definition(): array
