@@ -26,5 +26,7 @@ Route::middleware(['auth', 'cache.headers:no_store'])->group(function () {
         Route::livewire('/articles', Articles::class)->name('articles');
         Route::get('/conversations', [ConversationController::class, 'index'])->name('conversations');
         Route::get('/conversations/{conversation}', [ConversationController::class, 'show'])->name('conversations.show');
+        Route::post('/conversations/{conversation}/answered', [ConversationController::class, 'markAnswered'])
+            ->name('conversations.answered');
     });
 });

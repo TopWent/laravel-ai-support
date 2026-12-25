@@ -8,7 +8,15 @@
             ${{ number_format($conversation->modelRequests->sum('cost_microusd') / 1_000_000, 4) }}
         </flux:text>
         @if ($conversation->handed_off_at)
-            <flux:callout variant="danger" icon="user" heading="Needs a person" :text="$conversation->hand_off_reason" />
+            <flux:callout variant="danger" icon="user" heading="Needs a person" :text="$conversation->hand_off_reason">
+                <x-slot name="actions">
+                    <form method="post" action="{{ route('conversations.answered', $conversation) }}">
+                        @csrf
+                        <input type="hidden" name="opened_at" value="{{ $openedAt }}">
+                        <flux:button type="submit" size="sm">Mark as answered</flux:button>
+                    </form>
+                </x-slot>
+            </flux:callout>
         @endif
 
         @foreach ($conversation->messages as $message)

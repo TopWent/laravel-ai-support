@@ -9,6 +9,7 @@ use App\Livewire\Articles;
 use App\Livewire\Chat;
 use App\Livewire\RefundQueue;
 use App\Models\Article;
+use App\Models\AuditEntry;
 use App\Models\Order;
 use App\Models\Refund;
 use App\Models\User;
@@ -212,6 +213,44 @@ class PagesTest extends TestCase
         foreach (['abc', '99999999999999999999'] as $id) {
             $this->get("/staff/conversations/{$id}")->assertNotFound();
         }
+    }
+
+    public function test_staff_close_a_hand_off(): void
+    {
+        $this->freezeSecond();
+        $customer = User::factory()->create();
+        $waiting = $customer->conversations()->create();
+        $waiting->handOff('Broken grinder.');
+        $newer = $customer->conversations()->create();
+        $newer->messages()->create(['role' => 'assistant', 'status' => 'working']);
+        $answered = "/staff/conversations/{$waiting->id}/answered";
+
+        $this->actingAs($customer)->post($answered)->assertForbidden();
+        $this->actingAs(User::factory()->staff()->create())->get('/staff/conversations')
+            ->assertSeeInOrder(["/staff/conversations/{$waiting->id}", "/staff/conversations/{$newer->id}"]);
+        $reply = $waiting->messages()->create(['role' => 'assistant', 'status' => 'working']);
+
+        $this->travel(1)->minutes();
+        $page = ['opened_at' => now()->timestamp];
+        $this->get("/staff/conversations/{$waiting->id}")->assertSee($customer->email)
+            ->assertSee('Mark as answered')->assertSee($page['opened_at']);
+        $this->post($answered, $page)->assertRedirect();
+        $this->assertNotNull($waiting->refresh()->handed_off_at);
+
+        $this->travel(1)->minutes();
+        $reply->update(['status' => 'done']);
+        $this->post($answered, $page);
+        $this->assertNotNull($waiting->refresh()->handed_off_at);
+
+        $this->travel(1)->minutes();
+        $page = ['opened_at' => now()->timestamp];
+        $this->post($answered, $page);
+        $this->post($answered, $page)->assertRedirect();
+        $this->get("/staff/conversations/{$waiting->id}")->assertDontSee('Broken grinder.');
+        $this->assertSame(['reason' => 'Broken grinder.'], AuditEntry::where('action', 'conversation.answered')->sole()->data);
+
+        $waiting->handOff('Broken grinder.');
+        $this->get("/staff/conversations/{$waiting->id}")->assertSee('Broken grinder.')->assertSee('Mark as answered');
     }
 
     public function test_a_customer_cannot_call_the_approval_action(): void
