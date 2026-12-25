@@ -1,3 +1,4 @@
+@use('App\Enums\RefundStatus')
 <flux:card class="space-y-6" wire:poll.3s>
     <flux:heading size="lg" level="1">Refund requests</flux:heading>
     <flux:table>
@@ -24,6 +25,11 @@
                     </flux:table.cell>
                     <flux:table.cell>
                         {{ $refund->reason->label() }}
+                        @if ($refund->status === RefundStatus::PaymentFailed)
+                            <div>
+                                <flux:badge size="sm" :color="$refund->status->color()">{{ $refund->status->label() }}</flux:badge>
+                            </div>
+                        @endif
                         @if ($refund->conversation_id)
                             <div>
                                 <flux:link :href="route('conversations.show', $refund->conversation_id)">Read the conversation</flux:link>
@@ -39,9 +45,11 @@
                                 wire:click="decide({{ $refund->id }}, true)"
                                 wire:confirm="Pay {{ Number::currency($refund->amount_cents / 100) }} to {{ $refund->order->user->name }}?"
                             >
-                                Approve
+                                {{ $refund->status === RefundStatus::Pending ? 'Approve' : 'Pay again' }}
                             </flux:button>
-                            <flux:button size="sm" wire:click="decide({{ $refund->id }}, false)">Decline</flux:button>
+                            @if ($refund->status === RefundStatus::Pending)
+                                <flux:button size="sm" wire:click="decide({{ $refund->id }}, false)">Decline</flux:button>
+                            @endif
                         @else
                             Your own order
                         @endcan

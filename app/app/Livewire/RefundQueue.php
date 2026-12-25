@@ -36,13 +36,13 @@ class RefundQueue extends Component
 
         return view('livewire.refund-queue', [
             'pending' => (clone $refunds)
-                ->where('status', RefundStatus::Pending)
+                ->whereIn('status', RefundStatus::NEEDS_STAFF)
                 ->oldest()
                 ->oldest('id')
                 ->limit(50)
                 ->get(),
             'decided' => (clone $refunds)
-                ->where('status', '!=', RefundStatus::Pending)
+                ->whereNotIn('status', RefundStatus::NEEDS_STAFF)
                 ->latest('decided_at')
                 ->limit(20)
                 ->get(),

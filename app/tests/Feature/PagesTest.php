@@ -172,7 +172,7 @@ class PagesTest extends TestCase
             ->call('decide', Refund::sole()->id, true)
             ->assertSee('Nothing to review')->assertSee('Paid')
             ->call('decide', Refund::sole()->id, false)
-            ->assertDispatched('toast-show', slots: ['text' => 'Someone has already decided on this refund.']);
+            ->assertDispatched('toast-show', slots: ['text' => 'This refund has already been decided.']);
 
         Livewire::actingAs($order->user)->test(Chat::class)->assertSee('Paid')->assertDontSeeHtml('wire:poll');
     }

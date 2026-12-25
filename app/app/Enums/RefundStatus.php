@@ -8,6 +8,9 @@ enum RefundStatus: string
     case Rejected = 'rejected';
     case Approved = 'approved';
     case Completed = 'completed';
+    case PaymentFailed = 'payment_failed';
+
+    public const NEEDS_STAFF = [self::Pending, self::PaymentFailed];
 
     public function label(): string
     {
@@ -16,6 +19,7 @@ enum RefundStatus: string
             self::Rejected => 'Declined',
             self::Approved => 'Approved, being paid',
             self::Completed => 'Paid',
+            self::PaymentFailed => 'Payment failed',
         };
     }
 
@@ -23,7 +27,7 @@ enum RefundStatus: string
     {
         return match ($this) {
             self::Pending, self::Approved => 'yellow',
-            self::Rejected => 'red',
+            self::Rejected, self::PaymentFailed => 'red',
             self::Completed => 'green',
         };
     }

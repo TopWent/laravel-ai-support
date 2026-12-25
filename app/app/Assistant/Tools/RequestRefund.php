@@ -23,7 +23,7 @@ class RequestRefund implements Tool
         return 'Ask the support team to refund items of a delivered order. A person reviews every request; '
             .'this does not pay anything. Get the order first to know the SKUs, and call this only after '
             .'the customer has clearly asked for a refund and said which items and why. '
-            .'The shop works out the amount.';
+            .'The shop calculates the amount.';
     }
 
     public function properties(): array
@@ -48,7 +48,7 @@ class RequestRefund implements Tool
         return [
             'order_number' => ['required', 'string', 'max:20'],
             'items' => ['required', 'array', 'max:50'],
-            'items.*.sku' => ['required', 'string', 'distinct'],
+            'items.*.sku' => ['required', 'string', 'distinct:strict'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],
             'reason' => ['required', Rule::enum(RefundReason::class)],
         ];

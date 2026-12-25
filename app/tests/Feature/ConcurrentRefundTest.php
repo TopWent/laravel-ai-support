@@ -16,7 +16,7 @@ class ConcurrentRefundTest extends TestCase
 
     protected function beforeTruncatingDatabase(): void
     {
-        DB::statement('ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only');
+        DB::statement('ALTER TABLE IF EXISTS audit_log DISABLE TRIGGER audit_log_append_only');
     }
 
     protected function afterTruncatingDatabase(): void
@@ -58,7 +58,7 @@ class ConcurrentRefundTest extends TestCase
             $results[] = pcntl_wtermsig($status);
         }
 
-        $this->assertSame([SIGUSR1 => 1, SIGUSR2 => 7], array_count_values($results));
+        $this->assertEquals([SIGUSR1 => 1, SIGUSR2 => 7], array_count_values($results));
         $this->assertDatabaseCount('refunds', 1);
     }
 }

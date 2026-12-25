@@ -28,13 +28,22 @@ class SendRefund implements ShouldQueue
         }
 
         $reference = $gateway->refund($refund->idempotency_key, $refund->order->number, $refund->amount_cents);
+        $this->finish($refund, RefundStatus::Completed, ['reference' => $reference]);
+    }
 
-        DB::transaction(function () use ($refund, $reference) {
+    public function failed(): void
+    {
+        $this->finish(Refund::findOrFail($this->refundId), RefundStatus::PaymentFailed);
+    }
+
+    private function finish(Refund $refund, RefundStatus $status, array $data = []): void
+    {
+        DB::transaction(function () use ($refund, $status, $data) {
             $changed = Refund::whereKey($refund->id)
                 ->where('status', RefundStatus::Approved)
-                ->update(['status' => RefundStatus::Completed, 'provider_reference' => $reference]);
+                ->update(['status' => $status, 'provider_reference' => $data['reference'] ?? null]);
             if ($changed === 1) {
-                AuditEntry::record(null, 'refund.completed', $refund, ['reference' => $reference]);
+                AuditEntry::record(null, "refund.{$status->value}", $refund, $data);
             }
         });
     }
