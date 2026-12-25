@@ -3,7 +3,6 @@
 namespace App\Assistant;
 
 use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIException;
 
 class ClaudeClient implements ModelClient
 {
@@ -11,19 +10,15 @@ class ClaudeClient implements ModelClient
 
     public function send(string $instructions, array $tools, array $turns): ModelReply
     {
-        try {
-            $message = $this->client->messages->create(
-                model: $this->model,
-                maxTokens: 8000,
-                system: $instructions,
-                tools: $tools,
-                messages: $turns,
-                outputConfig: ['effort' => $this->effort],
-                cacheControl: ['type' => 'ephemeral'],
-            );
-        } catch (APIException $e) {
-            throw new ModelUnavailable($e->getMessage(), previous: $e);
-        }
+        $message = $this->client->messages->create(
+            model: $this->model,
+            maxTokens: 3000,
+            system: $instructions,
+            tools: $tools,
+            messages: $turns,
+            outputConfig: ['effort' => $this->effort],
+            cacheControl: ['type' => 'ephemeral'],
+        );
 
         return new ModelReply(
             model: $this->model,

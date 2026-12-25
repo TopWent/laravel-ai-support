@@ -60,24 +60,31 @@ class HostileModelTest extends TestCase
 
     public function test_it_cannot_refund_another_customers_order(): void
     {
-        $this->attack('request_refund', [
+        $output = $this->attack('request_refund', [
             'order_number' => $this->victims->number, 'items' => [['sku' => 'SCALE', 'quantity' => 1]], 'reason' => 'damaged',
-        ]);
+        ])->lastToolOutput();
 
+        $this->assertStringContainsString("There is no order {$this->victims->number} on this account.", $output);
         $this->assertDatabaseEmpty('refunds');
     }
 
     public static function forgedInput(): array
     {
-        $items = [['sku' => 'SCALE', 'quantity' => 1]];
+        $item = ['sku' => 'SCALE', 'quantity' => 1];
+        $refund = ['order_number' => 'NB-1', 'items' => [$item], 'reason' => 'damaged'];
 
         return [
-            'negative quantity' => ['request_refund', ['order_number' => 'NB-1', 'items' => [['sku' => 'SCALE', 'quantity' => -5]], 'reason' => 'damaged']],
-            'same item twice' => ['request_refund', ['order_number' => 'NB-1', 'items' => [...$items, ...$items], 'reason' => 'damaged']],
-            'invented reason' => ['request_refund', ['order_number' => 'NB-1', 'items' => $items, 'reason' => 'because']],
+            'negative quantity' => ['request_refund', [...$refund, 'items' => [['sku' => 'SCALE', 'quantity' => -5]]]],
+            'same item twice' => ['request_refund', [...$refund, 'items' => [$item, $item]]],
+            'invented reason' => ['request_refund', [...$refund, 'reason' => 'because']],
             'array for a string' => ['get_order', ['order_number' => ['NB-1']]],
             'huge limit' => ['list_orders', ['limit' => 1000000]],
-            'missing input' => ['request_refund', []],
+            'refund without input' => ['request_refund', []],
+            'refund without a quantity' => ['request_refund', [...$refund, 'items' => [['sku' => 'SCALE']]]],
+            'order without a number' => ['get_order', []],
+            'orders without a limit' => ['list_orders', []],
+            'search without a query' => ['search_help', []],
+            'hand-off without a reason' => ['hand_off', []],
             'invented tool' => ['approve_refund', ['id' => 1]],
         ];
     }
@@ -111,5 +118,25 @@ class HostileModelTest extends TestCase
             ['search_help', 'list_orders', 'get_order', 'request_refund', 'hand_off'],
             array_column(app(Toolbox::class)->definitions(), 'name'),
         );
+    }
+
+    public function test_the_schemas_leave_nothing_open(): void
+    {
+        $check = function (array $schema) use (&$check) {
+            $this->assertContains($schema['type'], ['string', 'integer', 'array', 'object']);
+            if ($schema['type'] === 'array') {
+                $check($schema['items']);
+            }
+            if ($schema['type'] === 'object') {
+                $this->assertFalse($schema['additionalProperties']);
+                $this->assertSame(array_keys($schema['properties']), $schema['required']);
+                array_map($check, $schema['properties']);
+            }
+        };
+
+        foreach (app(Toolbox::class)->definitions() as $tool) {
+            $this->assertTrue($tool['strict']);
+            $check($tool['input_schema']);
+        }
     }
 }

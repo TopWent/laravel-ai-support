@@ -6,20 +6,19 @@ use App\Enums\MessageStatus;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\ModelRequest;
+use App\Models\User;
+use Illuminate\Support\Benchmark;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
 class Assistant
 {
-    private const HANDED_OFF = 'I could not finish this one, so I have passed it to our support team. They will reply by email within one working day.';
-
-    public function __construct(private ModelClient $model, private Toolbox $tools) {}
+    public function __construct(private Toolbox $tools) {}
 
     public function ask(Conversation $conversation, string $text): Message
     {
         return DB::transaction(function () use ($conversation, $text) {
-            // The API rejects earlier thinking blocks once the prompt or the tools change,
-            // so a conversation keeps the ones it started with, even after a release.
+            // Claude rejects old thinking blocks if the prompt or the tools change.
             if (! $conversation->instructions) {
                 $conversation->update([
                     'instructions' => File::get(resource_path('prompts/support.md')),
@@ -38,10 +37,11 @@ class Assistant
         });
     }
 
-    public function answer(Message $reply): void
+    public function answer(Message $reply, ModelClient $model): void
     {
-        if ($this->spentTodayUsd() >= config('assistant.daily_budget_usd')) {
-            $this->giveUp($reply, 'The daily limit for the assistant was reached.');
+        if ($this->spentTodayUsd() >= config('assistant.daily_budget_usd')
+            || $this->spentTodayUsd($reply->conversation->user) >= config('assistant.daily_budget_per_customer_usd')) {
+            $reply->giveUp('The daily limit for the assistant was reached.');
 
             return;
         }
@@ -50,21 +50,30 @@ class Assistant
         $turns = [];
 
         for ($step = 0; $step < config('assistant.max_steps'); $step++) {
-            $answer = $this->send($reply, [...$history, ...$turns]);
-            $turns[] = ['role' => 'assistant', 'content' => $answer->content];
+            $answer = $this->send($model, $reply, [...$history, ...$turns]);
+            $segments = $this->segments($answer);
 
-            if ($answer->stopReason === 'end_turn') {
-                $reply->update([
-                    'status' => MessageStatus::Done,
-                    'segments' => $this->segments($answer),
-                    'turns' => $turns,
-                ]);
+            $afterTools = is_array(end($turns)['content'] ?? null);
+            if ($answer->stopReason === 'end_turn' && $segments === [] && $afterTools) {
+                $turns[] = ['role' => 'user', 'content' => 'Please continue.'];
+
+                continue;
+            }
+            $turns[] = $answer->turn();
+
+            if ($answer->stopReason === 'end_turn' && $segments !== []) {
+                $reply->update(['status' => MessageStatus::Done, 'segments' => $segments, 'turns' => $turns]);
 
                 return;
             }
 
             if ($answer->stopReason !== 'tool_use') {
-                $this->giveUp($reply, "The model stopped with \"{$answer->stopReason}\".");
+                DB::transaction(function () use ($reply, $answer) {
+                    $reply->giveUp("The model gave no answer ({$answer->stopReason}).");
+                    if ($answer->stopReason === 'refusal') {
+                        $this->forgetQuestion($reply);
+                    }
+                });
 
                 return;
             }
@@ -73,9 +82,10 @@ class Assistant
                 fn (array $use) => $this->runTool($reply, $use),
                 $answer->toolUses(),
             )];
+            $reply->update(['turns' => $turns]);
         }
 
-        $this->giveUp($reply, 'The assistant needed too many steps.');
+        $reply->giveUp('The assistant needed too many steps.');
     }
 
     private function history(Message $reply): array
@@ -85,11 +95,17 @@ class Assistant
         return array_merge(...$earlier->map(fn (Message $message) => $message->turns)->values()->all());
     }
 
-    private function send(Message $reply, array $turns): ModelReply
+    private function forgetQuestion(Message $reply): void
+    {
+        $question = $reply->conversation->messages()->where('id', '<', $reply->id)->reorder('id', 'desc')->first();
+        $question?->update(['turns' => []]);
+        $reply->update(['turns' => []]);
+    }
+
+    private function send(ModelClient $model, Message $reply, array $turns): ModelReply
     {
         $conversation = $reply->conversation;
-        $start = hrtime(true);
-        $answer = $this->model->send($conversation->instructions, $conversation->tools, $turns);
+        [$answer, $ms] = Benchmark::value(fn () => $model->send($conversation->instructions, $conversation->tools, $turns));
 
         ModelRequest::create([
             'message_id' => $reply->id,
@@ -100,7 +116,7 @@ class Assistant
             'cache_read_tokens' => $answer->cacheReadTokens,
             'cache_write_tokens' => $answer->cacheWriteTokens,
             'cost_microusd' => $answer->costMicroUsd(),
-            'duration_ms' => intdiv(hrtime(true) - $start, 1_000_000),
+            'duration_ms' => (int) $ms,
         ]);
 
         return $answer;
@@ -108,15 +124,14 @@ class Assistant
 
     private function runTool(Message $reply, array $use): array
     {
-        $start = hrtime(true);
-        $result = $this->tools->run($use['name'], $reply->conversation, $use['input']);
+        [$result, $ms] = Benchmark::value(fn () => $this->tools->run($use['name'], $reply->conversation, $use['input']));
 
         $reply->toolCalls()->create([
             'name' => $use['name'],
             'input' => $use['input'],
             'output' => $result->content,
             'is_error' => $result->isError,
-            'duration_ms' => intdiv(hrtime(true) - $start, 1_000_000),
+            'duration_ms' => (int) $ms,
         ]);
 
         return [
@@ -131,7 +146,7 @@ class Assistant
     {
         $segments = [];
         foreach ($answer->content as $block) {
-            if ($block['type'] === 'text') {
+            if ($block['type'] === 'text' && $block['text'] !== '') {
                 $segments[] = ['text' => $block['text'], 'sources' => array_values(array_unique(array_map(
                     fn (array $citation) => ['title' => $citation['title'], 'url' => $citation['source']],
                     $block['citations'] ?? [],
@@ -139,20 +154,14 @@ class Assistant
             }
         }
 
-        return $segments;
+        return trim(implode('', array_column($segments, 'text'))) === '' ? [] : $segments;
     }
 
-    public function giveUp(Message $reply, string $reason): void
+    private function spentTodayUsd(?User $customer = null): float
     {
-        $reply->conversation->handOff($reason);
-        $reply->update([
-            'status' => MessageStatus::Failed,
-            'segments' => [['text' => self::HANDED_OFF, 'sources' => []]],
-        ]);
-    }
-
-    private function spentTodayUsd(): float
-    {
-        return ModelRequest::where('created_at', '>=', today())->sum('cost_microusd') / 1_000_000;
+        return ModelRequest::where('created_at', '>=', today())
+            ->when($customer, fn ($query, User $customer) => $query
+                ->whereHas('message.conversation', fn ($query) => $query->whereBelongsTo($customer)))
+            ->sum('cost_microusd') / 1_000_000;
     }
 }

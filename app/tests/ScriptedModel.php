@@ -5,6 +5,7 @@ namespace Tests;
 use App\Assistant\ModelClient;
 use App\Assistant\ModelReply;
 use RuntimeException;
+use Throwable;
 
 class ScriptedModel implements ModelClient
 {
@@ -21,6 +22,9 @@ class ScriptedModel implements ModelClient
         $step = array_shift($this->steps) ?? throw new RuntimeException('The script is over.');
         if ($step instanceof ModelReply) {
             return $step;
+        }
+        if ($step instanceof Throwable) {
+            throw $step;
         }
         if (is_string($step)) {
             return new ModelReply('claude-opus-5-6', $step, []);

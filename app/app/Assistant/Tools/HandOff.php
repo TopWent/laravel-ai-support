@@ -16,7 +16,7 @@ class HandOff implements Tool
     public function description(): string
     {
         return 'Pass the conversation to a person on the support team. Use it when the customer asks for a person, '
-            .'or when neither the help centre nor the other tools can solve their problem.';
+            .'or when neither the help center nor the other tools can solve their problem.';
     }
 
     public function properties(): array
@@ -33,6 +33,6 @@ class HandOff implements Tool
     {
         $conversation->handOff($input['reason']);
 
-        return ToolResult::data(['status' => 'The support team will reply by email within one working day.']);
+        return ToolResult::data(['status' => 'The support team will reply by email within one business day.']);
     }
 }

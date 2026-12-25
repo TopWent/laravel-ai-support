@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property User $user
@@ -44,8 +45,14 @@ class Conversation extends Model
 
     public function handOff(string $reason): void
     {
-        if ($this->handed_off_at === null) {
-            $this->update(['handed_off_at' => now(), 'hand_off_reason' => $reason]);
-        }
+        DB::transaction(function () use ($reason) {
+            $current = self::lockForUpdate()->findOrFail($this->id);
+            $known = (string) $current->hand_off_reason;
+            $current->update([
+                'handed_off_at' => $current->handed_off_at ?? now(),
+                'hand_off_reason' => str_contains($known, $reason) ? $known : trim("{$known} {$reason}"),
+            ]);
+        });
+        $this->refresh();
     }
 }

@@ -7,6 +7,7 @@ use App\Assistant\ToolResult;
 use App\Models\Conversation;
 use App\Models\OrderItem;
 use App\Models\Refund;
+use App\Models\RefundItem;
 
 class GetOrder implements Tool
 {
@@ -33,18 +34,21 @@ class GetOrder implements Tool
     public function run(Conversation $conversation, array $input): ToolResult
     {
         $order = $conversation->user->orders()
-            ->with(['items', 'refunds'])
+            ->with(['items', 'refunds.items.orderItem'])
             ->where('number', strtoupper($input['order_number']))
             ->first();
         if ($order === null) {
             return ToolResult::error("There is no order {$input['order_number']} on this account.");
         }
 
+        $timezone = config('app.shop_timezone');
+
         return ToolResult::data([
+            'today' => today($timezone)->toDateString(),
             'number' => $order->number,
             'status' => $order->status->value,
-            'placed_on' => $order->placed_at->toDateString(),
-            'delivered_on' => $order->delivered_at?->toDateString(),
+            'placed_on' => $order->placed_at->timezone($timezone)->toDateString(),
+            'delivered_on' => $order->delivered_at?->timezone($timezone)->toDateString(),
             'tracking_number' => $order->tracking_number,
             'total_usd' => $order->totalCents() / 100,
             'customer_note' => $order->customer_note,
@@ -57,6 +61,10 @@ class GetOrder implements Tool
             'refunds' => $order->refunds->map(fn (Refund $refund) => [
                 'status' => $refund->status->value,
                 'amount_usd' => $refund->amount_cents / 100,
+                'items' => $refund->items->map(fn (RefundItem $item) => [
+                    'sku' => $item->orderItem->sku,
+                    'quantity' => $item->quantity,
+                ])->all(),
             ])->all(),
         ]);
     }

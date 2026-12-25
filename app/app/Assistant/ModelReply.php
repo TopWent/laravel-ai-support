@@ -14,6 +14,16 @@ final readonly class ModelReply
         public int $cacheWriteTokens = 0,
     ) {}
 
+    public function turn(): array
+    {
+        $content = array_filter(
+            $this->content,
+            fn (array $block) => $block['type'] !== 'text' || trim($block['text']) !== '',
+        );
+
+        return ['role' => 'assistant', 'content' => array_values($content)];
+    }
+
     public function toolUses(): array
     {
         return array_values(array_filter($this->content, fn (array $block) => $block['type'] === 'tool_use'));

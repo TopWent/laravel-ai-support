@@ -33,13 +33,17 @@ class ListOrders implements Tool
     public function run(Conversation $conversation, array $input): ToolResult
     {
         $orders = $conversation->user->orders()->with('items')->latest('placed_at')->limit($input['limit'])->get();
+        $timezone = config('app.shop_timezone');
 
-        return ToolResult::data(['orders' => $orders->map(fn (Order $order) => [
-            'number' => $order->number,
-            'status' => $order->status->value,
-            'placed_on' => $order->placed_at->toDateString(),
-            'total_usd' => $order->totalCents() / 100,
-            'items' => $order->items->pluck('name')->all(),
-        ])->all()]);
+        return ToolResult::data([
+            'today' => today($timezone)->toDateString(),
+            'orders' => $orders->map(fn (Order $order) => [
+                'number' => $order->number,
+                'status' => $order->status->value,
+                'placed_on' => $order->placed_at->timezone($timezone)->toDateString(),
+                'total_usd' => $order->totalCents() / 100,
+                'items' => $order->items->pluck('name')->all(),
+            ])->all(),
+        ]);
     }
 }

@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Unguarded]
 class Message extends Model
 {
+    private const HANDED_OFF = "I couldn't finish this, so I passed it to our support team. They will reply by email within one business day.";
+
     protected $attributes = ['segments' => '[]', 'turns' => '[]'];
 
     protected $casts = ['status' => MessageStatus::class, 'segments' => 'array', 'turns' => 'array'];
@@ -26,6 +28,16 @@ class Message extends Model
     public function toolCalls(): HasMany
     {
         return $this->hasMany(ToolCall::class)->orderBy('id');
+    }
+
+    public function giveUp(string $reason): void
+    {
+        $this->conversation->handOff($reason);
+        $this->update([
+            'status' => MessageStatus::Failed,
+            'segments' => [['text' => self::HANDED_OFF, 'sources' => []]],
+            'turns' => [...$this->turns, ['role' => 'assistant', 'content' => self::HANDED_OFF]],
+        ]);
     }
 
     public function text(): string

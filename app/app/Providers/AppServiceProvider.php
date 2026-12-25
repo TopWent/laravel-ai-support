@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
             }
 
             return new ClaudeClient(
-                new Client(apiKey: $key, requestOptions: RequestOptions::with(timeout: 60, maxRetries: 2)),
+                new Client(apiKey: $key, requestOptions: RequestOptions::with(timeout: 50, maxRetries: 2)),
                 $model,
                 config('assistant.effort'),
             );

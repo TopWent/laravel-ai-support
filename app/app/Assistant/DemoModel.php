@@ -2,13 +2,17 @@
 
 namespace App\Assistant;
 
+use Illuminate\Support\Str;
+
 class DemoModel implements ModelClient
 {
     public function send(string $instructions, array $tools, array $turns): ModelReply
     {
         $last = end($turns)['content'] ?? '';
         if (is_string($last)) {
-            return $this->firstStep($last);
+            $before = (string) json_encode(array_slice($turns, -2, 1));
+
+            return $this->firstStep($last, offered: str_contains($before, 'pass this to a person'));
         }
 
         $question = '';
@@ -21,13 +25,17 @@ class DemoModel implements ModelClient
         return $this->nextStep($question, $last[0]);
     }
 
-    private function firstStep(string $question): ModelReply
+    private function firstStep(string $question, bool $offered): ModelReply
     {
+        $order = Str::match('/\bNB-\d+/i', $question);
+        $wantsPerson = Str::isMatch('/\b(human|person|agent)\b/i', $question)
+            || ($offered && Str::isMatch('/^(yes|sure|ok)\b/i', $question));
+
         return match (true) {
-            preg_match('/\bNB-\d+/i', $question, $m) === 1 => $this->call('get_order', ['order_number' => $m[0]]),
-            preg_match('/\b(human|person|agent)\b/i', $question) === 1 => $this->call('hand_off', ['reason' => 'The customer asked for a person.']),
-            preg_match('/\bmy (last |recent )?orders?\b/i', $question) === 1 => $this->call('list_orders', ['limit' => 5]),
-            default => $this->call('search_help', ['query' => mb_substr($question, 0, 500)]),
+            $order !== '' => $this->call('get_order', ['order_number' => $order]),
+            $wantsPerson => $this->call('hand_off', ['reason' => 'The customer asked for a person.']),
+            Str::isMatch('/\bmy (last |recent )?orders?\b/i', $question) => $this->call('list_orders', ['limit' => 5]),
+            default => $this->call('search_help', ['query' => Str::substr($question, 0, 500)]),
         };
     }
 
@@ -37,7 +45,7 @@ class DemoModel implements ModelClient
         if ($block['type'] === 'search_result') {
             $text = $block['content'][0]['text'];
 
-            return $this->say(trim(substr($text, (int) strpos($text, "\n"))), [[
+            return $this->say(trim(Str::after($text, "\n")), [[
                 'type' => 'search_result_location',
                 'cited_text' => $text,
                 'source' => $block['source'],
@@ -54,21 +62,45 @@ class DemoModel implements ModelClient
         $data = json_decode($block['text'], true);
 
         return match (true) {
-            isset($data['items']) && preg_match('/refund|money back/i', $question) === 1 => $this->call('request_refund', [
+            isset($data['items']) && $this->wantsRefund($question) => $this->call('request_refund', [
                 'order_number' => $data['number'],
-                'items' => array_map(fn (array $i) => ['sku' => $i['sku'], 'quantity' => $i['quantity']], $data['items']),
-                'reason' => preg_match('/broken|damaged|crack/i', $question) === 1 ? 'damaged' : 'changed_mind',
+                'items' => array_map(
+                    fn (array $item) => ['sku' => $item['sku'], 'quantity' => $item['quantity']],
+                    $this->named($question, $data['items']),
+                ),
+                'reason' => Str::isMatch('/broken|damaged|crack|bent/i', $question) ? 'damaged' : 'changed_mind',
             ]),
             isset($data['items']) => $this->say("Order {$data['number']} is {$data['status']}."
                 .($data['tracking_number'] ? " The tracking number is {$data['tracking_number']}." : '')),
+            ($data['orders'] ?? null) === [] => $this->say('You have no orders yet.'),
             isset($data['orders']) => $this->say("Your recent orders:\n".implode("\n", array_map(
                 fn (array $o) => "{$o['number']}: {$o['status']}, \${$o['total_usd']}",
                 $data['orders'],
             ))),
-            isset($data['amount_usd']) => $this->say("I have sent a refund request for \${$data['amount_usd']}. A person on our team will review it."),
-            isset($data['result']) => $this->say("I don't know, and the help centre doesn't say. Would you like me to pass this to a person?"),
+            isset($data['amount_usd']) => $this->say(
+                "I have sent a refund request for \${$data['amount_usd']}. A person on our team will review it."
+            ),
+            isset($data['result']) => $this->say(
+                "I don't know, and the help center doesn't say. Would you like me to pass this to a person?"
+            ),
             default => $this->say($data['status'] ?? 'Done.'),
         };
+    }
+
+    private function wantsRefund(string $question): bool
+    {
+        return Str::isMatch('/(refund|money back)[^?]*$/i', $question)
+            && ! Str::isMatch("/(not|n[’']?t) want (a|the|any) refund/iu", $question);
+    }
+
+    private function named(string $question, array $items): array
+    {
+        $named = array_filter(
+            $items,
+            fn (array $item) => Str::contains($question, Str::matchAll('/[a-z]{4,}/i', $item['name']), ignoreCase: true),
+        );
+
+        return array_values($named ?: $items);
     }
 
     private function call(string $tool, array $input): ModelReply

@@ -19,7 +19,7 @@ class SearchHelp implements Tool
 
     public function description(): string
     {
-        return 'Search the help centre: shipping, returns, warranty, payment, product care and how-to. '
+        return 'Search the help center: shipping, returns, warranty, payment, product care and how-to. '
             .'Use it before answering any question about how the shop or a product works. '
             .'Returns passages to cite, or a note that nothing was found.';
     }
@@ -38,7 +38,7 @@ class SearchHelp implements Tool
     {
         $passages = $this->search->search($input['query']);
         if ($passages === []) {
-            return ToolResult::data(['result' => 'Nothing in the help centre answers this.']);
+            return ToolResult::data(['result' => 'Nothing in the help center answers this.']);
         }
 
         return ToolResult::blocks(array_map(fn (Passage $p) => [
