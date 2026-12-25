@@ -2,6 +2,6 @@ version: "2"
 linters:
   enable: [bodyclose, errorlint, gocritic, misspell, noctx, revive, unconvert, unparam]
   exclusions:
-    presets: [comments]
+    presets: [comments, std-error-handling]
 formatters:
   enable: [gofumpt]

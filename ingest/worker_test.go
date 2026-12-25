@@ -27,7 +27,7 @@ func testStore(t *testing.T) *store {
 	}
 	t.Cleanup(pool.Close)
 	exec(t, pool, `TRUNCATE articles CASCADE`)
-	return &store{pool}
+	return &store{pool: pool, timeout: 10 * time.Second}
 }
 
 func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
@@ -70,6 +70,9 @@ func TestReindexReplacesChunks(t *testing.T) {
 	drain(t, w)
 	if n := count(t, s, `SELECT count(*) FROM article_chunks`); n != 3 {
 		t.Fatalf("%d chunks, want 3", n)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_chunks WHERE (embedding::real[])[1] = length(heading || E'\n' || content)`); n != 3 {
+		t.Errorf("%d of 3 chunks have their own vector", n)
 	}
 	exec(t, s.pool, `UPDATE articles SET body = 'short'`)
 	drain(t, w)
@@ -128,7 +131,7 @@ func TestRejectedArticleDoesNotBlockItsBatch(t *testing.T) {
 	s := testStore(t)
 	w := newWorker(s, fakeModel(t, func(rw http.ResponseWriter, texts []string) bool {
 		if slices.ContainsFunc(texts, func(s string) bool { return strings.Contains(s, "poison") }) {
-			http.Error(rw, "cannot tokenize", http.StatusUnprocessableEntity)
+			http.Error(rw, "x"+strings.Repeat("é", 200), http.StatusUnprocessableEntity)
 			return true
 		}
 		return false
@@ -140,6 +143,9 @@ func TestRejectedArticleDoesNotBlockItsBatch(t *testing.T) {
 	drain(t, w)
 	if n := count(t, s, `SELECT count(*) FROM article_chunks`); n != 10 {
 		t.Errorf("%d articles indexed, want 10", n)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_ingestions WHERE available_at BETWEEN now() + interval '50 min' AND now() + interval '1 hour'`); n != 1 {
+		t.Error("the rejected article is not tried again in an hour")
 	}
 	exec(t, s.pool, `UPDATE articles SET body = 'cured' WHERE slug = 'bad'`)
 	drain(t, w)
@@ -224,6 +230,27 @@ func TestNotificationWakesTheWorker(t *testing.T) {
 	}
 }
 
+func TestPostponedArticleIsPickedUpLater(t *testing.T) {
+	s := testStore(t)
+	w := newWorker(s, fakeModel(t, nil))
+	w.pollEvery = 50 * time.Millisecond
+	addArticle(t, s, "a", "text")
+	exec(t, s.pool, `UPDATE article_ingestions SET available_at = now() + interval '300 ms'`)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.run(ctx) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for count(t, s, `SELECT count(*) FROM article_chunks`) != 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("the article was not picked up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
 func TestShutdownGivesArticlesBack(t *testing.T) {
 	s := testStore(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -232,7 +259,6 @@ func TestShutdownGivesArticlesBack(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		return false
 	}))
-	w.retryAfter = 0
 	addArticle(t, s, "a", "text")
 	if _, err := w.round(ctx); err != nil {
 		t.Fatal(err)
@@ -242,7 +268,175 @@ func TestShutdownGivesArticlesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(articles) != 1 {
-		t.Error("the article stays locked until the lease runs out")
+		t.Error("the next worker cannot take the article at once")
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_ingestions WHERE last_error IS NOT NULL`); n != 0 {
+		t.Error("a normal shutdown was recorded as a failure")
+	}
+}
+
+func TestLeaseOfACrashedWorkerRunsOut(t *testing.T) {
+	s := testStore(t)
+	addArticle(t, s, "a", "text")
+	for _, want := range []int{1, 0} {
+		if articles, err := s.claim(t.Context(), 10); err != nil || len(articles) != want {
+			t.Fatalf("claimed %d articles, want %d (%v)", len(articles), want, err)
+		}
+	}
+	exec(t, s.pool, `UPDATE article_ingestions SET locked_until = locked_until - $1::interval`, lease)
+	drain(t, newWorker(s, fakeModel(t, nil)))
+	if n := count(t, s, `SELECT count(*) FROM article_chunks`); n != 1 {
+		t.Error("nobody took the article over")
+	}
+}
+
+func TestSilentModelDoesNotOutliveTheLease(t *testing.T) {
+	s := testStore(t)
+	w := newWorker(s, fakeModel(t, func(http.ResponseWriter, []string) bool {
+		time.Sleep(500 * time.Millisecond)
+		return false
+	}))
+	if w.embedFor >= lease {
+		t.Errorf("embedding may take %v, the lease is %v", w.embedFor, lease)
+	}
+	w.embedFor = 50 * time.Millisecond
+	addArticle(t, s, "a", "text")
+	start := time.Now()
+	if _, err := w.round(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 400*time.Millisecond {
+		t.Errorf("the round took %v", took)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_ingestions WHERE locked_until IS NULL AND last_error LIKE '%deadline%'`); n != 1 {
+		t.Error("the article was not given back with a reason")
+	}
+}
+
+func TestLongImportDoesNotHoldUpOtherArticles(t *testing.T) {
+	s := testStore(t)
+	addArticle(t, s, "a", "old")
+	addArticle(t, s, "b", "text")
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var once sync.Once
+	w := newWorker(s, fakeModel(t, func(http.ResponseWriter, []string) bool {
+		once.Do(func() {
+			if _, err := tx.Exec(context.Background(), `UPDATE articles SET body = 'new' WHERE slug = 'a'`); err != nil {
+				t.Error(err)
+			}
+		})
+		return false
+	}))
+	start := time.Now()
+	drain(t, w)
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("waited %v for the import", took)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_chunks WHERE content = 'text'`); n != 1 {
+		t.Error("the other article was not indexed")
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, w)
+	if n := count(t, s, `SELECT count(*) FROM article_chunks WHERE content = 'new'`); n != 1 {
+		t.Error("the imported text was not indexed")
+	}
+}
+
+func TestLockedArticleDoesNotHoldUpTheOthers(t *testing.T) {
+	s := testStore(t)
+	addArticle(t, s, "a", "text")
+	addArticle(t, s, "b", "text")
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM articles WHERE slug = 'a' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	drain(t, newWorker(s, fakeModel(t, nil)))
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("waited %v for the lock", took)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_chunks`); n != 1 {
+		t.Errorf("%d articles indexed, want 1", n)
+	}
+}
+
+func TestHugeArticleDoesNotStarveTheOthers(t *testing.T) {
+	s := testStore(t)
+	addArticle(t, s, "huge", strings.Repeat("## Section\ntext\n", 200))
+	addArticle(t, s, "small", "text")
+	w := newWorker(s, fakeModel(t, func(http.ResponseWriter, []string) bool {
+		time.Sleep(50 * time.Millisecond)
+		return false
+	}))
+	w.textsPerBatch, w.batchesInFlight, w.embedFor = 1, 1, 500*time.Millisecond
+	if _, err := w.round(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_chunks`); n != 1 {
+		t.Error("the small article was not indexed")
+	}
+	const failing = `SELECT count(*) FROM article_ingestions WHERE last_error LIKE '%deadline%'`
+	if n := count(t, s, failing); n != 0 {
+		t.Error("an article that did not fit into the round is shown as failing")
+	}
+	if _, err := w.round(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, failing); n != 1 {
+		t.Error("an article that is too long for a whole round is not reported")
+	}
+}
+
+func TestBlockedSaveDoesNotStopTheWorker(t *testing.T) {
+	s := testStore(t)
+	w := newWorker(s, fakeModel(t, nil))
+	addArticle(t, s, "a", "old")
+	drain(t, w)
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `UPDATE article_chunks SET content = 'x'`); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s.pool, `UPDATE articles SET body = 'new'`)
+	addArticle(t, s, "b", "a longer text")
+
+	s.timeout = 200 * time.Millisecond
+	if _, err := w.round(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_chunks WHERE content = 'a longer text'`); n != 1 {
+		t.Error("the other article was not indexed")
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_ingestions WHERE locked_until IS NULL AND last_error LIKE '%save article%'`); n != 1 {
+		t.Error("the blocked article was not given back with a reason")
+	}
+}
+
+func TestBrokenResultIsReported(t *testing.T) {
+	s := testStore(t)
+	w := newWorker(s, fakeModel(t, func(rw http.ResponseWriter, _ []string) bool {
+		_, _ = rw.Write([]byte(`{"data": [{"index": 0, "embedding": [1, 2]}]}`))
+		return true
+	}))
+	addArticle(t, s, "a", "text")
+	if _, err := w.round(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, `SELECT count(*) FROM article_ingestions WHERE last_error LIKE '%dimensions%'`); n != 1 {
+		t.Error("the reason was not recorded")
 	}
 }
 

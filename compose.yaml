@@ -74,7 +74,10 @@ services:
     build: ./ingest
     image: laravel-ai-support/ingest
     environment:
-      DATABASE_URL: postgres://support:${DB_PASSWORD:-secret}@db:5432/support
+      PGHOST: db
+      PGDATABASE: support
+      PGUSER: support
+      PGPASSWORD: ${DB_PASSWORD:-secret}
       EMBEDDINGS_URL: http://embeddings
     restart: unless-stopped
     depends_on:

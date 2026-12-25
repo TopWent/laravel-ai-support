@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -11,10 +10,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const (
-	lease  = 2 * time.Minute
-	unlock = `UPDATE article_ingestions SET locked_until = NULL WHERE article_id = $1`
-)
+const lease = 2 * time.Minute
+
+const unchanged = `(
+	SELECT i.article_id FROM article_ingestions i JOIN articles a ON a.id = i.article_id
+	WHERE i.article_id = $1 AND i.version = $2
+	FOR UPDATE OF i SKIP LOCKED
+	FOR KEY SHARE OF a SKIP LOCKED
+)`
 
 type article struct {
 	ID      int64
@@ -28,36 +31,42 @@ type embeddedChunk struct {
 	vector []float32
 }
 
-type store struct{ pool *pgxpool.Pool }
+type store struct {
+	pool    *pgxpool.Pool
+	timeout time.Duration
+}
 
 func (s *store) claim(ctx context.Context, limit int) ([]article, error) {
 	rows, _ := s.pool.Query(ctx, `
-		UPDATE article_ingestions SET locked_until = now() + $2
-		WHERE article_id IN (
+		WITH due AS MATERIALIZED (
 			SELECT article_id FROM article_ingestions
 			WHERE indexed_version < version
-			  AND available_at <= now()
-			  AND (locked_until IS NULL OR locked_until < now())
+				AND available_at <= now()
+				AND (locked_until IS NULL OR locked_until < now())
 			ORDER BY available_at
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING article_id`, limit, lease)
+		UPDATE article_ingestions i SET locked_until = now() + $2
+		FROM due WHERE i.article_id = due.article_id
+		RETURNING i.article_id`, limit, lease)
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
 
-	// Not joined into the UPDATE: it could return the new version with the old text
-	// when an edit commits while the UPDATE waits for the row.
+	// A join in the UPDATE could return the new version with the old text.
 	rows, _ = s.pool.Query(ctx, `
 		SELECT a.id, i.version, a.title, a.body
 		FROM article_ingestions i JOIN articles a ON a.id = i.article_id
-		WHERE a.id = ANY($1)`, ids)
+		WHERE a.id = ANY($1)
+		ORDER BY length(a.body)`, ids)
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[article])
 }
 
 func (s *store) save(ctx context.Context, a article, chunks []embeddedChunk) (saved bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
 	positions := make([]int, len(chunks))
 	headings := make([]string, len(chunks))
 	contents := make([]string, len(chunks))
@@ -74,12 +83,8 @@ func (s *store) save(ctx context.Context, a article, chunks []embeddedChunk) (sa
 		tag, err := tx.Exec(ctx, `
 			UPDATE article_ingestions
 			SET indexed_version = version, locked_until = NULL, last_error = NULL
-			WHERE article_id = $1 AND version = $2`, a.ID, a.Version)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			_, err := tx.Exec(ctx, unlock, a.ID)
+			WHERE article_id = `+unchanged, a.ID, a.Version)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		saved = true
@@ -100,14 +105,21 @@ func (s *store) save(ctx context.Context, a article, chunks []embeddedChunk) (sa
 }
 
 func (s *store) postpone(ctx context.Context, a article, delay time.Duration, cause error) error {
-	tag, err := s.pool.Exec(ctx, `
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, `
 		UPDATE article_ingestions
-		SET locked_until = NULL, last_error = $3,
-		    available_at = CASE WHEN $4 THEN 'infinity' ELSE now() + $5 END
-		WHERE article_id = $1 AND version = $2`,
-		a.ID, a.Version, cause.Error(), errors.Is(cause, errRejected), delay)
-	if err == nil && tag.RowsAffected() == 0 {
-		_, err = s.pool.Exec(ctx, unlock, a.ID)
-	}
+		SET locked_until = NULL, last_error = $3, available_at = now() + $4
+		WHERE article_id = `+unchanged, a.ID, a.Version, cause.Error(), delay)
+	return err
+}
+
+func (s *store) release(ctx context.Context, a article) error {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	_, err := s.pool.Exec(ctx, `
+		UPDATE article_ingestions
+		SET locked_until = NULL
+		WHERE article_id = `+unchanged, a.ID, a.Version)
 	return err
 }

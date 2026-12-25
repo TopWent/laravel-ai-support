@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ type worker struct {
 	articlesPerRound int
 	textsPerBatch    int
 	batchesInFlight  int
+	embedFor         time.Duration
 	pollEvery        time.Duration
 	retryAfter       time.Duration
 }
@@ -28,6 +30,7 @@ func newWorker(s *store, e *embedder) *worker {
 		articlesPerRound: 64,
 		textsPerBatch:    32,
 		batchesInFlight:  4,
+		embedFor:         lease - 30*time.Second,
 		pollEvery:        10 * time.Second,
 		retryAfter:       15 * time.Second,
 	}
@@ -84,21 +87,32 @@ func (w *worker) round(ctx context.Context) (int, error) {
 		}
 		ends[i] = len(chunks)
 	}
-	failures := w.embed(ctx, chunks)
+	embedCtx, cancel := context.WithTimeout(ctx, w.embedFor)
+	failures := w.embed(embedCtx, chunks)
+	cancel()
 
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
+	stopping := ctx.Err() != nil
+	ctx = context.WithoutCancel(ctx)
 	indexed, begin := 0, 0
 	for i, a := range articles {
 		end := ends[i]
-		if cause := first(failures[begin:end]); cause != nil {
+		saved, cause := false, cmp.Or(failures[begin:end]...)
+		if cause == nil {
+			saved, cause = w.store.save(ctx, a, chunks[begin:end])
+		}
+		didNotFit := indexed > 0 && errors.Is(cause, context.DeadlineExceeded)
+		switch {
+		case saved:
+			indexed++
+		case cause != nil && (stopping || didNotFit):
+			err = w.store.release(ctx, a)
+		case cause != nil:
 			slog.Warn("article not indexed", "article", a.ID, "error", cause)
-			err = w.store.postpone(ctx, a, w.retryAfter, cause)
-		} else {
-			var saved bool
-			if saved, err = w.store.save(ctx, a, chunks[begin:end]); saved {
-				indexed++
+			delay := w.retryAfter
+			if errors.Is(cause, errRejected) {
+				delay = time.Hour
 			}
+			err = w.store.postpone(ctx, a, delay, cause)
 		}
 		if err != nil {
 			return 0, err
@@ -143,13 +157,4 @@ func (w *worker) embedBatch(ctx context.Context, chunks []embeddedChunk, failure
 			chunks[i].vector = vectors[i]
 		}
 	}
-}
-
-func first(errs []error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }

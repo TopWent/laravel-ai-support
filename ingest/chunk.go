@@ -5,7 +5,7 @@ import (
 	"unicode/utf8"
 )
 
-const maxChunkBytes = 1500 // bge-small ignores everything after 512 tokens
+const maxChunkBytes = 900 // bge-small ignores everything after 512 tokens
 
 type chunk struct {
 	heading string
@@ -16,18 +16,23 @@ func (c chunk) text() string { return c.heading + "\n" + c.content }
 
 func split(title, body string) []chunk {
 	var chunks []chunk
-	heading := title
+	heading, name := title, ""
 	var section strings.Builder
 	flush := func() {
+		if strings.TrimSpace(section.String()) == "" {
+			section.WriteString(name)
+		}
 		for _, part := range pack(section.String()) {
-			chunks = append(chunks, chunk{heading, part})
+			chunks = append(chunks, chunk{heading: heading, content: part})
 		}
 		section.Reset()
 	}
+	body = strings.ReplaceAll(body, "\r\n", "\n")
 	for line := range strings.Lines(body) {
-		if name, ok := strings.CutPrefix(line, "## "); ok {
+		if rest, ok := strings.CutPrefix(line, "## "); ok {
 			flush()
-			heading = title + " > " + strings.TrimSpace(name)
+			name = strings.TrimSpace(rest)
+			heading = title + " > " + name
 			continue
 		}
 		section.WriteString(line)

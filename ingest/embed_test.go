@@ -33,7 +33,7 @@ func fakeModel(t *testing.T, hook func(w http.ResponseWriter, texts []string) (h
 	}))
 	t.Cleanup(server.Close)
 	e := newEmbedder(server.URL)
-	e.baseDelay = time.Millisecond
+	e.http.RetryWaitMin = time.Millisecond
 	return e
 }
 
@@ -49,7 +49,17 @@ func TestEmbedKeepsOrder(t *testing.T) {
 	}
 }
 
-func TestOverloadPausesEveryCaller(t *testing.T) {
+func TestEmbedNoticesAMissingVector(t *testing.T) {
+	e := fakeModel(t, func(w http.ResponseWriter, _ []string) bool {
+		_, _ = w.Write([]byte(`{"data": [{"index": 0, "embedding": [1]}, {"index": 2, "embedding": [1]}, {"index": -1, "embedding": [1]}]}`))
+		return true
+	})
+	if _, err := e.embed(t.Context(), []string{"a", "b"}); err == nil || !strings.Contains(err.Error(), "text 2 of 2") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestEmbedWaitsAsLongAsTheModelAsks(t *testing.T) {
 	var calls atomic.Int32
 	e := fakeModel(t, func(w http.ResponseWriter, _ []string) bool {
 		if calls.Add(1) > 1 {
@@ -60,20 +70,11 @@ func TestOverloadPausesEveryCaller(t *testing.T) {
 		return true
 	})
 	start := time.Now()
-	first := make(chan error, 1)
-	go func() {
-		_, err := e.embed(t.Context(), []string{"a"})
-		first <- err
-	}()
-	time.Sleep(200 * time.Millisecond)
-	if _, err := e.embed(t.Context(), []string{"b"}); err != nil {
+	if _, err := e.embed(t.Context(), []string{"a"}); err != nil {
 		t.Fatal(err)
 	}
 	if waited := time.Since(start); waited < time.Second {
-		t.Errorf("the second caller went ahead after %v", waited)
-	}
-	if err := <-first; err != nil {
-		t.Error(err)
+		t.Errorf("asked again after %v", waited)
 	}
 }
 
@@ -84,8 +85,10 @@ func TestEmbedErrors(t *testing.T) {
 		rejected bool
 		calls    int32
 	}{
-		{"server error is retried", 503, false, embedAttempts},
-		{"bad input is not", 422, true, 1},
+		{"overload", 503, false, 6},
+		{"failed inference", 424, false, 1},
+		{"wrong address", 404, false, 1},
+		{"bad input", 422, true, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
