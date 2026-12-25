@@ -11,7 +11,7 @@ class Toolbox
 {
     private array $tools = [];
 
-    public function __construct(iterable $tools)
+    public function __construct(Tool ...$tools)
     {
         foreach ($tools as $tool) {
             $this->tools[$tool->name()] = $tool;

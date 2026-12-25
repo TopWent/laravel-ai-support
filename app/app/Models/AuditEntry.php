@@ -2,15 +2,15 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Table;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 
+#[Table('audit_log')]
+#[Unguarded]
 class AuditEntry extends Model
 {
     public const UPDATED_AT = null;
-
-    protected $table = 'audit_log';
-
-    protected $guarded = [];
 
     protected $casts = ['data' => 'array'];
 

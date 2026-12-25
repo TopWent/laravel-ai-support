@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,10 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property string $instructions
  * @property list<array<string, mixed>> $tools
  */
+#[Unguarded]
 class Conversation extends Model
 {
-    protected $guarded = [];
-
     protected $casts = ['tools' => 'array', 'handed_off_at' => 'immutable_datetime'];
 
     /** @return BelongsTo<User, $this> */

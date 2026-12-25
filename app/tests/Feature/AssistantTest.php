@@ -92,7 +92,7 @@ class AssistantTest extends TestCase
     {
         $model = $this->scriptModel([[self::say('Hello.')], [self::say('Hello again.')], [self::say('Hello.')]]);
         $first = $this->ask('Hi');
-        $this->app->instance(Toolbox::class, new Toolbox([]));
+        $this->app->instance(Toolbox::class, new Toolbox);
         File::partialMock()->shouldReceive('get')->andReturn('New rules.');
 
         $this->ask('Still there?', $first->conversation->fresh());

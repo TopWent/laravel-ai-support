@@ -7,6 +7,7 @@ use Anthropic\RequestOptions;
 use App\Assistant\ClaudeClient;
 use App\Assistant\DemoModel;
 use App\Assistant\ModelClient;
+use App\Assistant\Tool;
 use App\Assistant\Toolbox;
 use App\Assistant\Tools\GetOrder;
 use App\Assistant\Tools\HandOff;
@@ -16,9 +17,6 @@ use App\Assistant\Tools\SearchHelp;
 use App\Models\User;
 use App\Refunds\DemoGateway;
 use App\Refunds\PaymentGateway;
-use App\Search\Embedder;
-use App\Search\HelpSearch;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -48,18 +46,13 @@ class AppServiceProvider extends ServiceProvider
             );
         });
 
-        $this->app->bind(Toolbox::class, fn (Application $app) => new Toolbox([
-            $app->make(SearchHelp::class),
-            $app->make(ListOrders::class),
-            $app->make(GetOrder::class),
-            $app->make(RequestRefund::class),
-            $app->make(HandOff::class),
-        ]));
-
-        $this->app->bind(HelpSearch::class, fn () => new HelpSearch(
-            new Embedder(config('assistant.embeddings_url')),
-            config('assistant.min_similarity'),
-        ));
+        $this->app->when(Toolbox::class)->needs(Tool::class)->give([
+            SearchHelp::class,
+            ListOrders::class,
+            GetOrder::class,
+            RequestRefund::class,
+            HandOff::class,
+        ]);
     }
 
     public function boot(): void

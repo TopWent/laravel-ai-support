@@ -9,6 +9,5 @@ final readonly class Passage
         public string $title,
         public string $heading,
         public string $content,
-        public float $similarity,
     ) {}
 }

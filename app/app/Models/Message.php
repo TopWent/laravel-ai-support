@@ -3,15 +3,15 @@
 namespace App\Models;
 
 use App\Enums\MessageStatus;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** @property Conversation $conversation */
+#[Unguarded]
 class Message extends Model
 {
-    protected $guarded = [];
-
     protected $attributes = ['segments' => '[]', 'turns' => '[]'];
 
     protected $casts = ['status' => MessageStatus::class, 'segments' => 'array', 'turns' => 'array'];

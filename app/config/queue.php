@@ -6,7 +6,7 @@ return [
             'driver' => 'database',
             'table' => 'jobs',
             'queue' => 'default',
-            'retry_after' => 240, // has to be longer than AnswerMessage::$timeout
+            'retry_after' => 240, // has to be longer than the timeout of AnswerMessage
             'after_commit' => false,
         ],
     ],

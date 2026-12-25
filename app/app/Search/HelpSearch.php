@@ -2,34 +2,34 @@
 
 namespace App\Search;
 
+use Illuminate\Container\Attributes\Config;
 use Illuminate\Support\Facades\DB;
 
 class HelpSearch
 {
-    public const PASSAGES = 5;
+    public const PASSAGES = 4;
 
-    public function __construct(private Embedder $embedder, private float $minSimilarity) {}
+    public function __construct(
+        private Embedder $embedder,
+        #[Config('assistant.min_similarity')] private float $minSimilarity,
+    ) {}
 
     public function search(string $question): array
     {
-        $passages = $this->closest($question);
+        $rows = DB::table('article_chunks')
+            ->join('articles', 'articles.id', '=', 'article_chunks.article_id')
+            ->where('published', true)
+            ->select('slug', 'title', 'heading', 'content')
+            ->selectVectorDistance('embedding', $this->embedder->embedQuery($question), as: 'distance')
+            ->orderBy('distance')
+            ->orderBy('article_chunks.id')
+            ->limit(self::PASSAGES)
+            ->get();
 
-        return $passages !== [] && $passages[0]->similarity >= $this->minSimilarity ? $passages : [];
-    }
+        if ($rows->isEmpty() || 1 - $rows[0]->distance < $this->minSimilarity) {
+            return [];
+        }
 
-    public function closest(string $question): array
-    {
-        $rows = DB::select(<<<'SQL'
-            SELECT a.slug, a.title, c.heading, c.content, 1 - (c.embedding <=> :vector::vector) AS similarity
-            FROM article_chunks c JOIN articles a ON a.id = c.article_id
-            WHERE a.published
-            ORDER BY similarity DESC, c.id
-            LIMIT :limit
-            SQL, ['vector' => $this->embedder->embedQuery($question), 'limit' => self::PASSAGES]);
-
-        return array_map(
-            fn (\stdClass $r) => new Passage($r->slug, $r->title, $r->heading, $r->content, (float) $r->similarity),
-            $rows,
-        );
+        return $rows->map(fn (\stdClass $r) => new Passage($r->slug, $r->title, $r->heading, $r->content))->all();
     }
 }

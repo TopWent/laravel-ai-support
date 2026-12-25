@@ -8,20 +8,17 @@ use App\Models\Refund;
 use App\Refunds\PaymentGateway;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\Backoff;
+use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\DB;
 
+#[Tries(8)]
+#[Backoff(5, 30, 120, 600, 3600)]
 class SendRefund implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 8;
-
     public function __construct(public int $refundId) {}
-
-    public function backoff(): array
-    {
-        return [5, 30, 120, 600, 3600];
-    }
 
     public function handle(PaymentGateway $gateway): void
     {

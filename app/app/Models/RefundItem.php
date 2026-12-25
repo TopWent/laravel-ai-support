@@ -2,16 +2,16 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** @property OrderItem $orderItem */
+#[Unguarded]
+#[WithoutTimestamps]
 class RefundItem extends Model
 {
-    public $timestamps = false;
-
-    protected $guarded = [];
-
     /** @return BelongsTo<Refund, $this> */
     public function refund(): BelongsTo
     {

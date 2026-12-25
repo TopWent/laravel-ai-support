@@ -7,17 +7,17 @@ use App\Enums\MessageStatus;
 use App\Models\Message;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\FailOnTimeout;
+use Illuminate\Queue\Attributes\Timeout;
+use Illuminate\Queue\Attributes\Tries;
 use Throwable;
 
+#[Tries(1)]
+#[Timeout(180)]
+#[FailOnTimeout]
 class AnswerMessage implements ShouldQueue
 {
     use Queueable;
-
-    public int $tries = 1;
-
-    public int $timeout = 180;
-
-    public bool $failOnTimeout = true;
 
     public function __construct(public int $messageId) {}
 

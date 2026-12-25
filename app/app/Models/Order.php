@@ -4,19 +4,19 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use Database\Factories\OrderFactory;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+#[Unguarded]
+#[WithoutTimestamps]
 class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
-
-    public $timestamps = false;
-
-    protected $guarded = [];
 
     protected $casts = [
         'status' => OrderStatus::class,
