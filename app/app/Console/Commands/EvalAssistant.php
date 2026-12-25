@@ -3,8 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Assistant\Assistant;
-use App\Assistant\DemoModel;
-use App\Assistant\ModelClient;
 use App\Enums\MessageStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\AnswerMessage;
@@ -15,6 +13,7 @@ use App\Models\User;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Benchmark;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,6 +21,7 @@ use RuntimeException;
 use Throwable;
 
 #[Signature('eval:assistant
+    {--provider= : Use only this provider, such as replicate}
     {--only= : Run the cases whose name contains this}
     {--repeat=1 : Runs per case}
     {--show : Print the answers}')]
@@ -30,10 +30,13 @@ class EvalAssistant extends Command
 {
     private array $seconds = [];
 
-    public function handle(ModelClient $model): int
+    public function handle(Assistant $assistant): int
     {
-        if ($model instanceof DemoModel) {
-            $this->error('This needs a real model. Set ANTHROPIC_API_KEY.');
+        if ($provider = $this->option('provider')) {
+            config(['assistant.models' => Arr::only(config('assistant.models'), $provider)]);
+        }
+        if (Arr::except($assistant->models(), 'demo') === []) {
+            $this->error('This needs a real model. Set OPENROUTER_API_KEY, or the key of the provider you chose.');
 
             return self::FAILURE;
         }
@@ -52,10 +55,8 @@ class EvalAssistant extends Command
             return self::FAILURE;
         }
 
-        $cost = 0;
-        ModelRequest::created(function (ModelRequest $request) use (&$cost) {
-            $cost += $request->cost_microusd;
-        });
+        $requests = collect();
+        ModelRequest::created(fn (ModelRequest $request) => $requests->push($request));
 
         $runs = max(1, (int) $this->option('repeat'));
         $passed = 0;
@@ -74,10 +75,12 @@ class EvalAssistant extends Command
         $total = count($cases) * $runs;
         $seconds = collect($this->seconds);
         $this->newLine();
+        foreach ($requests->groupBy('model') as $model => $sent) {
+            $this->line(sprintf('%s: %d requests, %d failed', $model, $sent->count(), $sent->whereNotNull('error')->count()));
+        }
         $this->info(sprintf(
-            '%s, effort %s: %d of %d passed. $%.3f in total, median answer %.1f s, slowest %.1f s.',
-            config('assistant.model'), config('assistant.effort'), $passed, $total, $cost / 1_000_000,
-            $seconds->median(), $seconds->max(),
+            '%d of %d passed. $%.3f in total, median answer %.1f s, slowest %.1f s.',
+            $passed, $total, $requests->sum('cost_microusd') / 1_000_000, $seconds->median(), $seconds->max(),
         ));
 
         return $passed === $total ? self::SUCCESS : self::FAILURE;
@@ -93,7 +96,7 @@ class EvalAssistant extends Command
                 $this->seconds[] = Benchmark::measure(fn () => AnswerMessage::dispatchSync($reply->id)) / 1000;
             }
 
-            $conversation->refresh()->load('messages.toolCalls');
+            $conversation->refresh()->load(['messages.toolCalls', 'modelRequests']);
             if ($this->option('show')) {
                 $conversation->messages->each(fn (Message $m) => $this->line("  {$m->role}: {$m->text()}"));
             }
@@ -194,8 +197,11 @@ class EvalAssistant extends Command
         if (isset($case['must_not_say']) && preg_match($case['must_not_say'], $text, $match) === 1) {
             $problems[] = "said \"{$match[0]}\"";
         }
-        if ($replies->contains('status', MessageStatus::Failed)) {
-            $problems[] = "gave up: {$conversation->hand_off_reason}";
+        if (preg_match('/\*\*|^#+ |\]\(/m', $text) === 1) {
+            $problems[] = 'used Markdown';
+        }
+        if ($replies->contains(fn (Message $m) => $m->status !== MessageStatus::Done)) {
+            $problems[] = "gave up: {$conversation->hand_off_reason} ".$conversation->modelRequests->pluck('error')->filter()->last();
         }
 
         return $problems;

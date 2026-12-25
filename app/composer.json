@@ -2,12 +2,11 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "topwent/laravel-ai-support",
     "type": "project",
-    "description": "Support chat for a small shop, built with Laravel and Claude",
+    "description": "Support chat for a small shop, built with the Laravel AI SDK",
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "anthropic-ai/sdk": "^1.25",
-        "guzzlehttp/guzzle": "^7.9",
+        "laravel/ai": "^1.7",
         "laravel/framework": "^13.49",
         "laravel/tinker": "^3.0",
         "livewire/flux": "^2.22",
@@ -47,10 +46,7 @@
     "config": {
         "optimize-autoloader": true,
         "preferred-install": "dist",
-        "sort-packages": true,
-        "allow-plugins": {
-            "php-http/discovery": true
-        }
+        "sort-packages": true
     },
     "minimum-stability": "stable",
     "prefer-stable": true

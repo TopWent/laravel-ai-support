@@ -9,15 +9,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Facades\DB;
 
-/**
- * @property User $user
- * @property string $instructions
- * @property list<array<string, mixed>> $tools
- */
+/** @property User $user */
 #[Unguarded]
 class Conversation extends Model
 {
-    protected $casts = ['tools' => 'array', 'handed_off_at' => 'immutable_datetime'];
+    protected $casts = ['handed_off_at' => 'immutable_datetime'];
 
     /** @return BelongsTo<User, $this> */
     public function user(): BelongsTo
@@ -41,6 +37,12 @@ class Conversation extends Model
     public function modelRequests(): HasManyThrough
     {
         return $this->hasManyThrough(ModelRequest::class, Message::class);
+    }
+
+    /** @return HasManyThrough<ToolCall, Message, $this> */
+    public function toolCalls(): HasManyThrough
+    {
+        return $this->hasManyThrough(ToolCall::class, Message::class);
     }
 
     public function handOff(string $reason): void

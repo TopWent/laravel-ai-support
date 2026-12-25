@@ -11,6 +11,8 @@ class ModelRequest extends Model
 {
     public const UPDATED_AT = null;
 
+    protected $attributes = ['input_tokens' => 0, 'output_tokens' => 0, 'cost_microusd' => 0];
+
     /** @return BelongsTo<Message, $this> */
     public function message(): BelongsTo
     {

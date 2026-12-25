@@ -2,47 +2,94 @@
 
 namespace Tests;
 
-use App\Assistant\ModelClient;
+use App\Assistant\Assistant;
+use App\Jobs\AnswerMessage;
 use App\Models\Article;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\User;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 abstract class TestCase extends BaseTestCase
 {
+    private ?ResponseSequence $model = null;
+
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
         $this->withoutVite();
-        $this->scriptModel([]);
+        config(['ai.providers.openrouter.key' => 'test']);
     }
 
-    protected function scriptModel(array $steps): ScriptedModel
+    protected function ask(string $text, ?Conversation $conversation = null): Message
     {
-        $model = new ScriptedModel($steps);
-        $this->app->instance(ModelClient::class, $model);
+        $conversation ??= User::factory()->create()->conversations()->create();
+        $reply = app(Assistant::class)->ask($conversation, $text);
+        AnswerMessage::dispatchSync($reply->id);
 
-        return $model;
+        return $reply->refresh();
     }
 
-    protected static function toolCall(string $tool, array $input): array
+    protected function modelReplies(array ...$replies): void
     {
-        return ['type' => 'tool_use', 'id' => 'toolu_'.bin2hex(random_bytes(4)), 'name' => $tool, 'input' => $input];
+        $this->model ??= Http::fakeSequence('openrouter.ai/*');
+        foreach ($replies as $reply) {
+            $this->model->push($reply);
+        }
     }
 
-    protected static function refundCall(string $orderNumber, string $sku, int $quantity = 1, string $reason = 'damaged'): array
+    protected function sentTo(string $host): array
+    {
+        return Http::recorded(fn (Request $request) => parse_url($request->url(), PHP_URL_HOST) === $host)
+            ->map(fn (array $exchange) => $exchange[0]->data())
+            ->values()->all();
+    }
+
+    protected function sentToModel(): array
+    {
+        return array_column($this->sentTo('openrouter.ai'), 'messages');
+    }
+
+    protected function lastToolOutput(): string
+    {
+        return last(last($this->sentToModel()))['content'];
+    }
+
+    protected static function say(string $text, string $finishReason = 'stop'): array
+    {
+        return self::reply(['content' => $text], $finishReason);
+    }
+
+    protected static function toolCall(string $tool, array $input = [], string $finishReason = 'tool_calls', ?string $text = null): array
+    {
+        return self::reply(['content' => $text, 'tool_calls' => [[
+            'id' => Str::random(9), 'type' => 'function',
+            'function' => ['name' => $tool, 'arguments' => json_encode((object) $input)],
+        ]]], $finishReason);
+    }
+
+    protected static function refundCall(string $orderNumber, string $sku, int $quantity = 1, string $reason = 'damaged', string $finishReason = 'tool_calls'): array
     {
         return self::toolCall('request_refund', [
             'order_number' => $orderNumber,
             'items' => [['sku' => $sku, 'quantity' => $quantity]],
             'reason' => $reason,
-        ]);
+        ], $finishReason);
     }
 
-    protected static function say(string $text): array
+    private static function reply(array $message, string $finishReason): array
     {
-        return ['type' => 'text', 'text' => $text];
+        return [
+            'model' => 'mistralai/mistral-5-flash',
+            'choices' => [['message' => ['role' => 'assistant', ...$message], 'finish_reason' => $finishReason]],
+            'usage' => ['prompt_tokens' => 1000, 'completion_tokens' => 100, 'cost' => 0.002],
+        ];
     }
 
     protected static function axis(int $axis): array

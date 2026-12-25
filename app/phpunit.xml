@@ -6,6 +6,9 @@
     colors="true"
 >
     <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
@@ -24,6 +27,8 @@
         <server name="DB_DATABASE" value="support_test" force="true"/>
         <server name="QUEUE_CONNECTION" value="sync" force="true"/>
         <server name="SESSION_DRIVER" value="array" force="true"/>
+        <server name="OPENROUTER_API_KEY" value="" force="true"/>
+        <server name="REPLICATE_API_TOKEN" value="" force="true"/>
         <server name="ANTHROPIC_API_KEY" value="" force="true"/>
         <server name="EMBEDDINGS_URL" value="http://embeddings.test" force="true"/>
     </php>

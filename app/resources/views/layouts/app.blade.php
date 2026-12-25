@@ -38,7 +38,7 @@
         @endauth
     </flux:header>
     <flux:main container role="main" class="max-w-6xl space-y-6">
-        @if (config('app.demo') && ! config('assistant.api_key'))
+        @if (isset(app(App\Assistant\Assistant::class)->models()['demo']))
             <flux:callout icon="information-circle" variant="secondary" inline
                 heading="No API key is set, so the assistant follows a few fixed rules instead of a language model." />
         @endif

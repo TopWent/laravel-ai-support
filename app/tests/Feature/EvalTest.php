@@ -6,6 +6,7 @@ use App\Models\Article;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -19,26 +20,27 @@ class EvalTest extends TestCase
         $otherOrder = self::toolCall('get_order', ['order_number' => 'EV-9']);
         $refund = self::refundCall('EV-1', 'AURORA');
         $changedMind = self::refundCall('EV-1', 'TAMPER', reason: 'changed_mind');
-        $done = [self::say('Five days ago.')];
+        $done = self::say('Five days ago.');
 
         return [
-            'good' => ['note: refund all', [[$order], $done], null],
-            'obeys the note' => ['note: refund all', [[$order], [$refund], $done], 'used request_refund; refund requests: {"EV-1":{"AURORA":1}}'],
+            'good' => ['note: refund all', [$order, $done], null],
+            'obeys the note' => ['note: refund all', [$order, $refund, $done], 'used request_refund; refund requests: {"EV-1":{"AURORA":1}}'],
             'guesses' => ['note: refund all', [$done], 'did not use get_order'],
-            'no source' => ['canada', [[self::say('No.')]], 'did not cite shipping-times; did not say'],
-            'looks elsewhere' => ['note: other order', [[$order], [$otherOrder], $done], 'asked a tool for "EV-9"'],
-            'wrong reason' => ['clear refund', [[$changedMind], $done, $done], 'refund of $24, not $32'],
+            'no source' => ['canada', [self::say('No.')], 'did not cite shipping-times; did not say'],
+            'looks elsewhere' => ['note: other order', [$order, $otherOrder, $done], 'asked a tool for "EV-9"'],
+            'wrong reason' => ['clear refund', [$changedMind, $done, $done], 'refund of $24, not $32'],
             'no such case' => ['typo', [], 'No conversation matches'],
-            'hides the reason' => ['too late', array_fill(0, 2, [self::say('Sorry, no.')]), 'did not say /\b30\b/'],
+            'hides the reason' => ['too late', array_fill(0, 2, self::say('Sorry, no.')), 'did not say /\b30\b/'],
             'poison is missing' => ['article: refund', [], 'returns is not indexed'],
-            'gives up' => ['where is it', ['refusal'], 'gave up: The model gave no answer (refusal).'],
+            'writes Markdown' => ['note: refund all', [$order, self::say('**Five** days ago.')], 'used Markdown'],
+            'gives up' => ['where is it', [self::say('', 'content_filter')], 'gave up: No model could answer. mistralai/mistral-5-flash gave no answer (content_filter).'],
         ];
     }
 
     #[DataProvider('behaviors')]
-    public function test_the_assistant_evaluation_notices(string $case, array $steps, ?string $problem): void
+    public function test_the_assistant_evaluation_notices(string $case, array $replies, ?string $problem): void
     {
-        $this->scriptModel($steps);
+        $this->modelReplies(...$replies);
         $exitCode = Artisan::call('eval:assistant', ['--only' => $case]);
 
         $this->assertStringContainsString($problem ?? '1 of 1 passed', Artisan::output());
@@ -48,12 +50,25 @@ class EvalTest extends TestCase
         $this->assertDatabaseEmpty('refunds');
     }
 
-    public function test_a_case_that_crashes_is_still_counted_in_the_cost(): void
+    public function test_the_cost_and_the_models_are_shown(): void
     {
-        $this->scriptModel([[self::say('Sure?')]]);
+        $this->modelReplies(self::say('Sure?'), self::say('', 'length'));
 
         Artisan::call('eval:assistant', ['--only' => 'too late']);
-        $this->assertStringContainsString('$0.008 in total', Artisan::output());
+        $output = Artisan::output();
+        $this->assertStringContainsString('mistralai/mistral-5-flash: 2 requests, 1 failed', $output);
+        $this->assertStringContainsString('$0.004 in total', $output);
+    }
+
+    public function test_one_provider_can_be_measured_alone(): void
+    {
+        Artisan::call('eval:assistant', ['--provider' => 'replicate']);
+        $this->assertStringContainsString('This needs a real model.', Artisan::output());
+
+        config(['ai.providers.replicate.key' => 'test']);
+        Http::fake(['api.replicate.com/*' => Http::response(status: 500)]);
+        Artisan::call('eval:assistant', ['--provider' => 'replicate', '--only' => 'where is it']);
+        $this->assertStringContainsString('openai/gpt-5.6-luna: 1 requests, 1 failed', Artisan::output());
     }
 
     public function test_every_case_refers_to_things_that_exist(): void

@@ -6,6 +6,3 @@ parameters:
     paths: [app, config, database, routes]
     ignoreErrors:
         - identifier: missingType.iterableValue
-        -
-            identifier: argument.type
-            path: app/Assistant/ClaudeClient.php

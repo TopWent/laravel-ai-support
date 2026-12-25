@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Assistant\Assistant;
-use App\Assistant\ModelClient;
 use App\Enums\MessageStatus;
 use App\Models\Message;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -21,11 +20,11 @@ class AnswerMessage implements ShouldQueue
 
     public function __construct(public int $messageId) {}
 
-    public function handle(Assistant $assistant, ModelClient $model): void
+    public function handle(Assistant $assistant): void
     {
         $reply = Message::findOrFail($this->messageId);
         if ($reply->status === MessageStatus::Working) {
-            $assistant->answer($reply, $model);
+            $assistant->answer($reply);
         }
     }
 

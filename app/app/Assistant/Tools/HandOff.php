@@ -2,11 +2,10 @@
 
 namespace App\Assistant\Tools;
 
-use App\Assistant\Tool;
-use App\Assistant\ToolResult;
 use App\Models\Conversation;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-class HandOff implements Tool
+class HandOff extends SupportTool
 {
     public function name(): string
     {
@@ -15,24 +14,23 @@ class HandOff implements Tool
 
     public function description(): string
     {
-        return 'Pass the conversation to a person on the support team. Use it when the customer asks for a person, '
-            .'or when neither the help center nor the other tools can solve their problem.';
+        return 'Pass the conversation to a person on the support team, who will reply by email.';
     }
 
-    public function properties(): array
+    public function schema(JsonSchema $schema): array
     {
-        return ['reason' => ['type' => 'string', 'description' => 'What the customer needs, in one sentence.']];
+        return ['reason' => $schema->string()->description('What the customer needs, in one sentence.')->required()];
     }
 
-    public function rules(): array
+    protected function rules(): array
     {
         return ['reason' => ['required', 'string', 'max:500']];
     }
 
-    public function run(Conversation $conversation, array $input): ToolResult
+    protected function run(Conversation $conversation, array $input): array
     {
         $conversation->handOff($input['reason']);
 
-        return ToolResult::data(['status' => 'The support team will reply by email within one business day.']);
+        return ['status' => 'The support team will reply by email within one business day.'];
     }
 }

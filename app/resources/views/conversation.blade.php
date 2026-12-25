@@ -3,7 +3,9 @@
         <flux:heading size="lg" level="1">{{ $conversation->user->name }}</flux:heading>
         <flux:text>
             <flux:link href="mailto:{{ $conversation->user->email }}">{{ $conversation->user->email }}</flux:link>,
-            {{ $conversation->modelRequests->count() }} model requests,
+            @foreach ($conversation->modelRequests->countBy('model') as $model => $requests)
+                {{ $requests }} × {{ $model }},
+            @endforeach
             {{ number_format($conversation->modelRequests->sum('duration_ms') / 1000, 1) }} s,
             ${{ number_format($conversation->modelRequests->sum('cost_microusd') / 1_000_000, 4) }}
         </flux:text>
@@ -20,6 +22,12 @@
         @endif
 
         @foreach ($conversation->messages as $message)
+            @foreach ($message->modelRequests->whereNotNull('error') as $request)
+                <div class="text-sm text-zinc-500 wrap-anywhere">
+                    <flux:badge size="sm" color="red">{{ $request->provider }}</flux:badge>
+                    {{ $request->error }} {{ $request->duration_ms }} ms
+                </div>
+            @endforeach
             @foreach ($message->toolCalls as $call)
                 <details class="text-sm text-zinc-500">
                     <summary class="cursor-pointer wrap-anywhere">

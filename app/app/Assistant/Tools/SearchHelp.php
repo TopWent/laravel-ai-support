@@ -2,15 +2,18 @@
 
 namespace App\Assistant\Tools;
 
-use App\Assistant\Tool;
-use App\Assistant\ToolResult;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Search\HelpSearch;
 use App\Search\Passage;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-class SearchHelp implements Tool
+class SearchHelp extends SupportTool
 {
-    public function __construct(private HelpSearch $search) {}
+    public function __construct(Message $reply, private HelpSearch $search)
+    {
+        parent::__construct($reply);
+    }
 
     public function name(): string
     {
@@ -21,32 +24,30 @@ class SearchHelp implements Tool
     {
         return 'Search the help center: shipping, returns, warranty, payment, product care and how-to. '
             .'Use it before answering any question about how the shop or a product works. '
-            .'Returns passages to cite, or a note that nothing was found.';
+            .'Returns passages of articles, or a note that nothing was found.';
     }
 
-    public function properties(): array
+    public function schema(JsonSchema $schema): array
     {
-        return ['query' => ['type' => 'string', 'description' => 'The question in one plain English sentence.']];
+        return ['query' => $schema->string()->description('The question in one plain English sentence.')->required()];
     }
 
-    public function rules(): array
+    protected function rules(): array
     {
         return ['query' => ['required', 'string', 'max:500']];
     }
 
-    public function run(Conversation $conversation, array $input): ToolResult
+    protected function run(Conversation $conversation, array $input): array
     {
         $passages = $this->search->search($input['query']);
         if ($passages === []) {
-            return ToolResult::data(['result' => 'Nothing in the help center answers this.']);
+            return ['result' => 'Nothing in the help center answers this.'];
         }
 
-        return ToolResult::blocks(array_map(fn (Passage $p) => [
-            'type' => 'search_result',
-            'source' => "/help/{$p->slug}",
-            'title' => $p->title,
-            'content' => [['type' => 'text', 'text' => "{$p->heading}\n{$p->content}"]],
-            'citations' => ['enabled' => true],
-        ], $passages));
+        return ['passages' => array_map(fn (Passage $passage) => [
+            'article' => $passage->slug,
+            'title' => $passage->title,
+            'text' => "{$passage->heading}\n{$passage->content}",
+        ], $passages)];
     }
 }

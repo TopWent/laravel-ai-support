@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Laravel\Ai\Responses\Data\FinishReason;
 
 /** @property Conversation $conversation */
 #[Unguarded]
@@ -14,9 +15,9 @@ class Message extends Model
 {
     private const HANDED_OFF = "I couldn't finish this, so I passed it to our support team. They will reply by email within one business day.";
 
-    protected $attributes = ['segments' => '[]', 'turns' => '[]'];
+    protected $attributes = ['segments' => '[]'];
 
-    protected $casts = ['status' => MessageStatus::class, 'segments' => 'array', 'turns' => 'array'];
+    protected $casts = ['status' => MessageStatus::class, 'segments' => 'array'];
 
     /** @return BelongsTo<Conversation, $this> */
     public function conversation(): BelongsTo
@@ -30,14 +31,21 @@ class Message extends Model
         return $this->hasMany(ToolCall::class)->orderBy('id');
     }
 
+    /** @return HasMany<ModelRequest, $this> */
+    public function modelRequests(): HasMany
+    {
+        return $this->hasMany(ModelRequest::class)->orderBy('id');
+    }
+
+    public function wasRefused(): bool
+    {
+        return $this->modelRequests->contains('stop_reason', FinishReason::ContentFilter->value);
+    }
+
     public function giveUp(string $reason): void
     {
         $this->conversation->handOff($reason);
-        $this->update([
-            'status' => MessageStatus::Failed,
-            'segments' => [['text' => self::HANDED_OFF, 'sources' => []]],
-            'turns' => [...$this->turns, ['role' => 'assistant', 'content' => self::HANDED_OFF]],
-        ]);
+        $this->update(['status' => MessageStatus::Failed, 'segments' => [['text' => self::HANDED_OFF, 'sources' => []]]]);
     }
 
     public function text(): string

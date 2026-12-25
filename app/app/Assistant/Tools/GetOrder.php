@@ -2,14 +2,13 @@
 
 namespace App\Assistant\Tools;
 
-use App\Assistant\Tool;
-use App\Assistant\ToolResult;
 use App\Models\Conversation;
 use App\Models\OrderItem;
 use App\Models\Refund;
 use App\Models\RefundItem;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
 
-class GetOrder implements Tool
+class GetOrder extends SupportTool
 {
     public function name(): string
     {
@@ -21,29 +20,29 @@ class GetOrder implements Tool
         return "Get one of the customer's own orders: status, dates, tracking number, items with their SKUs, and refunds.";
     }
 
-    public function properties(): array
+    public function schema(JsonSchema $schema): array
     {
-        return ['order_number' => ['type' => 'string', 'description' => 'For example NB-1001.']];
+        return ['order_number' => $schema->string()->description('For example NB-1001.')->required()];
     }
 
-    public function rules(): array
+    protected function rules(): array
     {
         return ['order_number' => ['required', 'string', 'max:20']];
     }
 
-    public function run(Conversation $conversation, array $input): ToolResult
+    protected function run(Conversation $conversation, array $input): array
     {
         $order = $conversation->user->orders()
             ->with(['items', 'refunds.items.orderItem'])
             ->where('number', strtoupper($input['order_number']))
             ->first();
         if ($order === null) {
-            return ToolResult::error("There is no order {$input['order_number']} on this account.");
+            return ['error' => "There is no order {$input['order_number']} on this account."];
         }
 
         $timezone = config('app.shop_timezone');
 
-        return ToolResult::data([
+        return [
             'today' => today($timezone)->toDateString(),
             'number' => $order->number,
             'status' => $order->status->value,
@@ -66,6 +65,6 @@ class GetOrder implements Tool
                     'quantity' => $item->quantity,
                 ])->all(),
             ])->all(),
-        ]);
+        ];
     }
 }

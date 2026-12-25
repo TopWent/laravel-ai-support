@@ -26,7 +26,7 @@ class ConversationController
     {
         return view('conversation', [
             'openedAt' => now()->timestamp,
-            'conversation' => $conversation->load(['user', 'messages.toolCalls', 'modelRequests']),
+            'conversation' => $conversation->load(['user', 'messages.toolCalls', 'messages.modelRequests', 'modelRequests']),
         ]);
     }
 

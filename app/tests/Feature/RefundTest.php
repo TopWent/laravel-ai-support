@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Assistant\Toolbox;
 use App\Enums\OrderStatus;
 use App\Enums\RefundReason;
 use App\Enums\RefundStatus;
@@ -107,12 +106,13 @@ class RefundTest extends TestCase
         ]);
         $this->assertSame(500, $this->request($order, ['100' => 1])->amount_cents);
 
-        $result = app(Toolbox::class)->run('request_refund', $order->user->conversations()->create(), [
+        $this->modelReplies(self::toolCall('request_refund', [
             'order_number' => $order->number,
             'items' => [['sku' => '100', 'quantity' => 1], ['sku' => '0100', 'quantity' => 1]],
             'reason' => 'damaged',
-        ]);
-        $this->assertFalse($result->isError);
+        ]), self::say('Sent for review.'));
+        $this->ask('One of each is bent', $order->user->conversations()->create());
+
         $this->assertSame([500, 1400], Refund::orderBy('id')->pluck('amount_cents')->all());
     }
 

@@ -2,16 +2,21 @@
 
 namespace App\Assistant\Tools;
 
-use App\Assistant\Tool;
-use App\Assistant\ToolResult;
 use App\Enums\RefundReason;
 use App\Models\Conversation;
+use App\Models\Message;
 use App\Refunds\Refunds;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Laravel\Ai\Tools\Request;
 
-class RequestRefund implements Tool
+class RequestRefund extends SupportTool
 {
-    public function __construct(private Refunds $refunds) {}
+    public function __construct(Message $reply, private Refunds $refunds)
+    {
+        parent::__construct($reply);
+    }
 
     public function name(): string
     {
@@ -26,24 +31,19 @@ class RequestRefund implements Tool
             .'The shop calculates the amount.';
     }
 
-    public function properties(): array
+    public function schema(JsonSchema $schema): array
     {
         return [
-            'order_number' => ['type' => 'string'],
-            'items' => [
-                'type' => 'array',
-                'items' => [
-                    'type' => 'object',
-                    'properties' => ['sku' => ['type' => 'string'], 'quantity' => ['type' => 'integer']],
-                    'required' => ['sku', 'quantity'],
-                    'additionalProperties' => false,
-                ],
-            ],
-            'reason' => ['type' => 'string', 'enum' => array_column(RefundReason::cases(), 'value')],
+            'order_number' => $schema->string()->required(),
+            'items' => $schema->array()->items($schema->object([
+                'sku' => $schema->string()->required(),
+                'quantity' => $schema->integer()->required(),
+            ]))->required(),
+            'reason' => $schema->string()->enum(RefundReason::class)->required(),
         ];
     }
 
-    public function rules(): array
+    protected function rules(): array
     {
         return [
             'order_number' => ['required', 'string', 'max:20'],
@@ -54,19 +54,25 @@ class RequestRefund implements Tool
         ];
     }
 
-    public function run(Conversation $conversation, array $input): ToolResult
+    protected function runAndRecord(Request $request): array
+    {
+        // Without a record of the call the model would be told that it failed, and could try again.
+        return DB::transaction(fn () => parent::runAndRecord($request));
+    }
+
+    protected function run(Conversation $conversation, array $input): array
     {
         $refund = $this->refunds->request(
             customer: $conversation->user,
             orderNumber: strtoupper($input['order_number']),
-            quantities: array_column($input['items'], 'quantity', 'sku'),
+            quantities: array_map(intval(...), array_column($input['items'], 'quantity', 'sku')),
             reason: RefundReason::from($input['reason']),
             conversation: $conversation,
         );
 
-        return ToolResult::data([
+        return [
             'status' => 'waiting for a person to review it',
             'amount_usd' => $refund->amount_cents / 100,
-        ]);
+        ];
     }
 }
