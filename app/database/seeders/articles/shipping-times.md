@@ -9,4 +9,4 @@ Orders placed before 2 pm Eastern Time on a business day leave our warehouse the
 Orders to Canada arrive in 6 to 9 business days and cost $14. Duties and GST are collected at checkout, so there is nothing to pay on delivery.
 
 ## Other countries
-We ship to the United States and Canada only. We do not ship to freight forwarders, because the carrier will not insure those parcels.
+We ship to the United States and Canada only. We do not ship to freight forwarders, because the carrier will not insure those packages.

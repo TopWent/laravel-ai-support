@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
-#[Signature('eval:retrieval {--min-recall=0 : Fail if the right article is among the passages less often, 0 to 1}')]
+#[Signature('eval:retrieval {--min-recall=0 : Fail below this top-4 recall, 0 to 1}')]
 #[Description('Measure how well the help search finds the right article')]
 class EvalRetrieval extends Command
 {

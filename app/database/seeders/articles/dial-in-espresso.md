@@ -1,4 +1,4 @@
-# Dialling in espresso
+# Dialing in espresso
 
 ## Starting point
 Use 18 grams of coffee for 36 grams of espresso in 25 to 30 seconds.
