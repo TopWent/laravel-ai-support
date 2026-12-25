@@ -26,7 +26,7 @@ class SessionController
         }
         $request->session()->regenerate();
 
-        return redirect()->intended($request->user()?->isStaff() ? route('refunds') : route('chat'));
+        return redirect()->route($request->user()?->isStaff() ? 'refunds' : 'chat');
     }
 
     public function destroy(Request $request): RedirectResponse

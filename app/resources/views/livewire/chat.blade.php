@@ -1,61 +1,79 @@
-<div class="columns" @if ($waiting) wire:poll.700ms @elseif ($conversation?->refunds->isNotEmpty()) wire:poll.5s @endif>
-    <section class="card chat">
-        <div class="title">
-            <h1>Support</h1>
-            <button class="link" wire:click="startOver" @disabled($waiting)>New conversation</button>
+@use('App\Enums\MessageStatus')
+<div class="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
+    <flux:card class="min-w-0 space-y-4">
+        <div class="flex items-center justify-between">
+            <flux:heading size="lg" level="1">Support</flux:heading>
+            <flux:button size="sm" variant="ghost" icon="plus" wire:click="startOver">New conversation</flux:button>
         </div>
 
-        <div class="messages" aria-live="polite" x-data x-init="$el.scrollTop = $el.scrollHeight; new MutationObserver(() => $el.scrollTop = $el.scrollHeight).observe($el, {childList: true, subtree: true})">
-            @if ($messages->isEmpty())
-                <p class="muted">Ask about an order, a refund, or how something works.</p>
-                @foreach (['How long does shipping to Canada take?', 'My Aurora shows E4', 'Where is order NB-1002?', 'I want a refund for NB-1001, it arrived damaged'] as $example)
-                    <button class="secondary" type="button" wire:click="$set('text', @js($example))">{{ $example }}</button>
+        <div class="flex h-[calc(100dvh-24rem)] min-h-64 flex-col-reverse overflow-y-auto" aria-live="polite">
+            <div class="mb-auto space-y-3">
+                @if ($messages->isEmpty())
+                    <flux:text>Ask about an order, a refund, or how something works.</flux:text>
+                    <div class="flex flex-wrap gap-2">
+                        @foreach ([
+                            'How long is shipping to Canada?',
+                            'My Aurora shows E4',
+                            'Where is order NB-1002?',
+                            'Refund NB-1001, it arrived damaged',
+                        ] as $example)
+                            <flux:button size="sm" wire:click="$set('text', {{ Js::from($example) }})">{{ $example }}</flux:button>
+                        @endforeach
+                    </div>
+                @endif
+                @foreach ($messages as $message)
+                    <div wire:key="{{ $message->id }}">
+                        @if ($message->status === MessageStatus::Working)
+                            <div wire:poll.700ms class="flex items-center gap-2 text-zinc-500">
+                                <flux:icon.loading variant="mini" />
+                                {{ match ($message->toolCalls->last()?->name) {
+                                    'search_help' => 'Reading the help center...',
+                                    'list_orders', 'get_order' => 'Looking at your orders...',
+                                    'request_refund' => 'Sending the refund request...',
+                                    default => 'Thinking...',
+                                } }}
+                            </div>
+                        @else
+                            @include('message')
+                        @endif
+                    </div>
                 @endforeach
-            @endif
-            @foreach ($messages as $message)
-                <div wire:key="{{ $message->id }}">
-                    @if ($message->status === App\Enums\MessageStatus::Working)
-                        <div class="message assistant working">
-                            {{ match ($message->toolCalls->last()?->name) {
-                                'search_help' => 'Reading the help centre…',
-                                'list_orders', 'get_order' => 'Looking at your orders…',
-                                'request_refund' => 'Sending the refund request…',
-                                default => 'Thinking…',
-                            } }}
-                        </div>
-                    @else
-                        @include('message')
-                    @endif
-                </div>
-            @endforeach
-            @foreach ($conversation->refunds ?? [] as $refund)
-                <p class="refund" wire:key="refund-{{ $refund->id }}">
-                    <span>Refund of {{ Number::currency($refund->amount_cents / 100) }} for {{ $refund->order->number }}</span>
-                    <x-refund-status :status="$refund->status" />
-                </p>
-            @endforeach
-            @if ($conversation?->handed_off_at)
-                <p class="muted">A person on our team will follow up by email.</p>
-            @endif
+                @foreach ($conversation->refunds ?? [] as $refund)
+                    <div wire:key="refund-{{ $refund->id }}" @unless ($refund->status->isFinal()) wire:poll.5s @endunless>
+                        <flux:card size="sm" class="flex items-center justify-between gap-3">
+                            <flux:heading>
+                                Refund of {{ Number::currency($refund->amount_cents / 100) }} for {{ $refund->order->number }}
+                            </flux:heading>
+                            <flux:badge size="sm" :color="$refund->status->color()">{{ $refund->status->label() }}</flux:badge>
+                        </flux:card>
+                    </div>
+                @endforeach
+            </div>
         </div>
 
         <form wire:submit="send">
-            <input wire:model="text" maxlength="2000" placeholder="Write a message" aria-label="Message" autocomplete="off">
-            <button @disabled($waiting)>Send</button>
+            <flux:input.group>
+                <flux:input wire:model="text" maxlength="2000" placeholder="Write a message" aria-label="Message" autocomplete="off" />
+                <flux:button type="submit" variant="primary" loading :disabled="$waiting">Send</flux:button>
+            </flux:input.group>
+            <flux:error name="text" />
         </form>
-        @error('text') <p class="error">{{ $message }}</p> @enderror
-    </section>
+    </flux:card>
 
-    <aside class="card">
-        <h2>Your orders</h2>
+    <flux:card class="space-y-4">
+        <flux:heading level="2">Recent orders</flux:heading>
         @forelse ($orders as $order)
-            <div class="order">
-                <strong>{{ $order->number }}</strong> <span class="muted">{{ $order->status->value }}</span>
-                <span class="right">{{ Number::currency($order->totalCents() / 100) }}</span>
-                <small>{{ $order->items->pluck('name')->join(', ') }}</small>
+            <flux:separator variant="subtle" />
+            <div>
+                <div class="flex items-center gap-2">
+                    <flux:heading>{{ $order->number }}</flux:heading>
+                    <flux:badge size="sm">{{ $order->status->value }}</flux:badge>
+                    <flux:text class="ms-auto">{{ Number::currency($order->totalCents() / 100) }}</flux:text>
+                </div>
+                <flux:text size="sm">{{ $order->items->pluck('name')->join(', ') }}</flux:text>
             </div>
         @empty
-            <p class="muted">No orders yet.</p>
+            <flux:text>No orders yet.</flux:text>
         @endforelse
-    </aside>
+    </flux:card>
 </div>

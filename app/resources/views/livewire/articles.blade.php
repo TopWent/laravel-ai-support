@@ -1,32 +1,50 @@
-<section class="card">
-    <h1>Help articles</h1>
+<flux:card class="space-y-6">
+    <flux:heading size="lg" level="1">Help articles</flux:heading>
     @if ($editing)
-        <form wire:submit="save">
-            <label>Title <input wire:model="title"></label>
-            <label>Text <textarea wire:model="body" rows="18"></textarea></label>
-            <label class="check"><input type="checkbox" wire:model="published"> Published</label>
-            @foreach ($errors->all() as $error) <p class="error">{{ $error }}</p> @endforeach
-            <button>Save</button>
-            <button type="button" class="secondary" wire:click="cancel">Cancel</button>
+        <form wire:submit="save" class="space-y-6">
+            <flux:input wire:model="title" label="Title" />
+            <flux:textarea wire:model="body" label="Text" rows="18" />
+            <flux:switch wire:model="published" label="Published" align="left" />
+            <div class="flex gap-2">
+                <flux:button type="submit" variant="primary">Save</flux:button>
+                <flux:button wire:click="cancel">Cancel</flux:button>
+            </div>
         </form>
     @else
-        <table wire:poll.1s>
-            <thead><tr><th>Title</th><th>Search index</th><th></th></tr></thead>
-            @foreach ($articles as $article)
-                <tr wire:key="{{ $article->id }}">
-                    <td><a href="{{ route('article', $article) }}">{{ $article->title }}</a> @unless ($article->published) <small class="muted">hidden</small> @endunless</td>
-                    <td>
-                        @if ($article->ingestion->isCurrent())
-                            <span class="status completed">Up to date</span>
-                        @elseif ($article->ingestion->last_error)
-                            <span class="status rejected" title="{{ $article->ingestion->last_error }}">Failing</span>
-                        @else
-                            <span class="status pending">Updating</span>
-                        @endif
-                    </td>
-                    <td><button class="link" wire:click="edit({{ $article->id }})">Edit</button></td>
-                </tr>
-            @endforeach
-        </table>
+        <flux:table :paginate="$articles" pagination:scroll-to>
+            <flux:table.columns>
+                <flux:table.column>Title</flux:table.column>
+                <flux:table.column>Search index</flux:table.column>
+                <flux:table.column class="relative"><span class="sr-only">Actions</span></flux:table.column>
+            </flux:table.columns>
+            <flux:table.rows>
+                @foreach ($articles as $article)
+                    <flux:table.row :key="$article->id">
+                        <flux:table.cell>
+                            <flux:link :href="route('article', $article)">{{ $article->title }}</flux:link>
+                            @unless ($article->published)
+                                <flux:badge size="sm">Hidden</flux:badge>
+                            @endunless
+                        </flux:table.cell>
+                        <flux:table.cell>
+                            @if ($article->ingestion->isCurrent())
+                                <flux:badge size="sm" color="green">Up to date</flux:badge>
+                            @elseif ($article->ingestion->last_error)
+                                <flux:badge size="sm" color="red">Failing</flux:badge>
+                                <flux:text size="sm" class="mt-1 line-clamp-2 whitespace-normal">{{ $article->ingestion->last_error }}</flux:text>
+                            @else
+                                <flux:badge size="sm" color="yellow">Updating</flux:badge>
+                            @endif
+                        </flux:table.cell>
+                        <flux:table.cell align="end">
+                            <flux:button size="sm" wire:click="edit({{ $article->id }})">Edit</flux:button>
+                        </flux:table.cell>
+                    </flux:table.row>
+                @endforeach
+            </flux:table.rows>
+        </flux:table>
+        @unless ($articles->every(fn ($article) => $article->ingestion->isCurrent()))
+            <div wire:poll.2s class="hidden"></div>
+        @endunless
     @endif
-</section>
+</flux:card>

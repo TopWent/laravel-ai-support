@@ -1,23 +1,26 @@
-<x-layouts::app>
-    <section class="card narrow">
-        <h1>Log in</h1>
-        <form method="post" action="{{ route('login') }}">
+<x-layouts::app title="Log in">
+    <flux:card class="mx-auto max-w-sm space-y-6">
+        <flux:heading size="lg" level="1">Log in</flux:heading>
+        <form method="post" action="{{ route('login') }}" class="space-y-6">
             @csrf
-            <label>Email <input type="email" name="email" value="{{ old('email') }}" required autofocus></label>
-            <label>Password <input type="password" name="password" required></label>
-            @error('email') <p class="error">{{ $message }}</p> @enderror
-            <button>Log in</button>
+            <flux:input type="email" name="email" label="Email" :value="old('email')" autocomplete="username" required autofocus />
+            <flux:input type="password" name="password" label="Password" autocomplete="current-password" required />
+            <flux:button type="submit" variant="primary" class="w-full">Log in</flux:button>
         </form>
         @if (count($demoUsers))
-            <h2>Demo accounts</h2>
-            @foreach ($demoUsers as $user)
-                <form method="post" action="{{ route('login') }}">
-                    @csrf
-                    <input type="hidden" name="email" value="{{ $user->email }}">
-                    <input type="hidden" name="password" value="password">
-                    <button class="secondary wide">{{ $user->name }} <small>{{ $user->isStaff() ? 'support team' : 'customer' }}</small></button>
-                </form>
-            @endforeach
+            <flux:separator text="Demo accounts" />
+            <div class="space-y-2">
+                @foreach ($demoUsers as $user)
+                    <form method="post" action="{{ route('login') }}">
+                        @csrf
+                        <input type="hidden" name="email" value="{{ $user->email }}">
+                        <input type="hidden" name="password" value="password">
+                        <flux:button type="submit" class="w-full">
+                            {{ $user->name }} <flux:badge size="sm">{{ $user->isStaff() ? 'support team' : 'customer' }}</flux:badge>
+                        </flux:button>
+                    </form>
+                @endforeach
+            </div>
         @endif
-    </section>
+    </flux:card>
 </x-layouts::app>

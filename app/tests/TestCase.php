@@ -14,6 +14,7 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
         Http::preventStrayRequests();
+        $this->withoutVite();
         $this->scriptModel([]);
     }
 
@@ -28,6 +29,15 @@ abstract class TestCase extends BaseTestCase
     protected static function toolCall(string $tool, array $input): array
     {
         return ['type' => 'tool_use', 'id' => 'toolu_'.bin2hex(random_bytes(4)), 'name' => $tool, 'input' => $input];
+    }
+
+    protected static function refundCall(string $orderNumber, string $sku, int $quantity = 1, string $reason = 'damaged'): array
+    {
+        return self::toolCall('request_refund', [
+            'order_number' => $orderNumber,
+            'items' => [['sku' => $sku, 'quantity' => $quantity]],
+            'reason' => $reason,
+        ]);
     }
 
     protected static function say(string $text): array

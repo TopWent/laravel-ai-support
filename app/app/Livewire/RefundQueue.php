@@ -7,11 +7,14 @@ use App\Models\Refund;
 use App\Models\User;
 use App\Refunds\RefundRefused;
 use App\Refunds\Refunds;
+use Flux\Flux;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Title;
 use Livewire\Component;
 
 #[Layout('layouts.app')]
+#[Title('Refund requests')]
 class RefundQueue extends Component
 {
     public function decide(Refunds $refunds, int $id, bool $approve): void
@@ -23,7 +26,7 @@ class RefundQueue extends Component
         try {
             $approve ? $refunds->approve($staff, $refund) : $refunds->reject($staff, $refund);
         } catch (RefundRefused $e) {
-            $this->addError('refund', $e->getMessage());
+            Flux::toast($e->getMessage(), variant: 'danger');
         }
     }
 
@@ -32,8 +35,17 @@ class RefundQueue extends Component
         $refunds = Refund::with(['order.user', 'items.orderItem']);
 
         return view('livewire.refund-queue', [
-            'pending' => (clone $refunds)->where('status', RefundStatus::Pending)->oldest()->get(),
-            'decided' => (clone $refunds)->where('status', '!=', RefundStatus::Pending)->latest('decided_at')->limit(20)->get(),
+            'pending' => (clone $refunds)
+                ->where('status', RefundStatus::Pending)
+                ->oldest()
+                ->oldest('id')
+                ->limit(50)
+                ->get(),
+            'decided' => (clone $refunds)
+                ->where('status', '!=', RefundStatus::Pending)
+                ->latest('decided_at')
+                ->limit(20)
+                ->get(),
         ]);
     }
 }
