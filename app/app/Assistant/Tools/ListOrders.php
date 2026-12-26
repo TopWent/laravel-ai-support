@@ -16,7 +16,7 @@ class ListOrders extends SupportTool
     public function description(): string
     {
         return "List the customer's own 10 most recent orders, newest first. "
-            .'Use it when they mention an order without its number.';
+            .'Use it before you ask the customer for an order number.';
     }
 
     public function schema(JsonSchema $schema): array

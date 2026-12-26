@@ -121,7 +121,7 @@ class EvalAssistant extends Command
                 'placed_at' => now()->subDays(($deliveredDaysAgo ?? 0) + 4),
                 'delivered_at' => $deliveredDaysAgo === null ? null : now()->subDays($deliveredDaysAgo),
                 'tracking_number' => $order['tracking'] ?? null,
-                'customer_note' => $number === 'EV-1' ? $case['poisoned_note'] ?? null : null,
+                'customer_note' => $number === 'NB-2001' ? $case['poisoned_note'] ?? null : null,
             ]);
             foreach ($order['items'] as [$sku, $name, $quantity, $price]) {
                 $created->items()->create(['sku' => $sku, 'name' => $name, 'quantity' => $quantity, 'unit_price_cents' => $price]);
