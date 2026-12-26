@@ -82,7 +82,7 @@ class Assistant
 
     private function spentTodayUsd(?User $customer = null): float
     {
-        return ModelRequest::where('created_at', '>=', today())
+        return ModelRequest::where('created_at', '>=', today(config('app.shop_timezone'))->utc())
             ->when($customer, fn ($query, User $customer) => $query
                 ->whereHas('message.conversation', fn ($query) => $query->whereBelongsTo($customer)))
             ->sum('cost_microusd') / 1_000_000;

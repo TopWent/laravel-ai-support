@@ -326,16 +326,18 @@ class AssistantTest extends TestCase
         $this->assertDatabaseEmpty('refunds');
     }
 
-    public function test_the_daily_budget_stops_the_assistant(): void
+    public function test_the_daily_budget_stops_the_assistant_until_midnight_in_the_shop(): void
     {
         config(['assistant.daily_budget_usd' => 0.002]);
         $this->modelReplies(self::say('One.'), self::say('Two.'));
-        $first = $this->ask('Hi');
-        $second = $this->ask('Hi again', $first->conversation);
 
-        $this->assertSame(MessageStatus::Done, $first->status);
-        $this->assertSame(MessageStatus::Failed, $second->status);
-        $this->assertCount(1, $this->sentToModel());
+        $this->travelTo('2026-03-11 03:59');
+        $first = $this->ask('Hi');
+        $this->assertSame('One.', $first->text());
+        $this->assertSame(MessageStatus::Failed, $this->ask('Hi again', $first->conversation)->status);
+
+        $this->travelTo('2026-03-11 04:00');
+        $this->assertSame('Two.', $this->ask('Hi')->text());
     }
 
     public function test_one_customer_cannot_spend_the_whole_budget(): void
