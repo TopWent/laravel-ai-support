@@ -74,9 +74,13 @@ class CheckReply
     private function isRefusal(Throwable $e): bool
     {
         // When the refusal comes inside a reply with status 200, the SDK keeps only its code.
-        return $e instanceof RequestException
-            ? in_array($e->response->json('error.metadata.error_type'), ['content_policy_violation', 'refusal'], true)
-            : str_starts_with($e->getMessage(), 'OpenRouter Error: [403]');
+        if (! $e instanceof RequestException) {
+            return str_starts_with($e->getMessage(), 'OpenRouter Error: [403]');
+        }
+        $details = $e->response->json('error.metadata');
+
+        return isset($details['flagged_input'])
+            || in_array($details['error_type'] ?? null, ['content_policy_violation', 'refusal'], true);
     }
 
     private function cost(StepResponse $answer, array $price): int

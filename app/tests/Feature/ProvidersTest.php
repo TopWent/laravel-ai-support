@@ -55,9 +55,10 @@ class ProvidersTest extends TestCase
 
     public static function failures(): array
     {
-        $error = fn (int $status, string $type = 'server') => [
-            ['error' => ['code' => $status, 'message' => 'No.', 'metadata' => ['error_type' => $type]]], $status,
+        $error = fn (int $status, array $details = []) => [
+            ['error' => ['code' => $status, 'message' => 'No.', 'metadata' => $details]], $status,
         ];
+        $refusal = $error(403, ['error_type' => 'content_policy_violation']);
 
         return [
             'overloaded' => [$error(503)],
@@ -65,11 +66,13 @@ class ProvidersTest extends TestCase
             'rate limit' => [$error(429)],
             'no credits' => [$error(402)],
             'wrong key' => [$error(401)],
+            'spending limit reached' => [$error(403, ['limit_source' => 'openrouter_key_limit'])],
             'an error with status 200' => [[$error(502)[0], 200]],
             'not JSON' => [['<html>Bad gateway</html>', 200]],
             'no connection' => [null],
-            'refused by the host' => [$error(403, 'content_policy_violation'), 'content_filter'],
-            'refused with status 200' => [[$error(403, 'content_policy_violation')[0], 200], 'content_filter'],
+            'flagged by OpenRouter' => [$error(403, ['reasons' => ['violence'], 'flagged_input' => 'Hi']), 'content_filter'],
+            'refused by the host' => [$refusal, 'content_filter'],
+            'refused with status 200' => [[$refusal[0], 200], 'content_filter'],
             'refused by the model' => [[self::say('', 'content_filter'), 200], 'content_filter'],
             'cut off' => [[self::say('Your order', 'length'), 200], 'length'],
             'empty' => [[self::say(''), 200], 'stop'],
