@@ -219,7 +219,7 @@ class RefundTest extends TestCase
     {
         $this->request(Order::factory()->create(), ['SCALE' => 1]);
 
-        foreach (['UPDATE audit_log SET action = \'x\'', 'DELETE FROM audit_log'] as $sql) {
+        foreach (['UPDATE audit_log SET action = \'x\'', 'DELETE FROM audit_log', 'TRUNCATE audit_log'] as $sql) {
             $this->assertThrows(
                 fn () => DB::transaction(fn () => DB::statement($sql)),
                 QueryException::class,

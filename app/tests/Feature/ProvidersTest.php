@@ -101,16 +101,23 @@ class ProvidersTest extends TestCase
     {
         config(['ai.providers.replicate.key' => 'test']);
         Http::fake([
-            'openrouter.ai/*' => Http::sequence([Http::response(status: 503), Http::response(self::say('I am back.'))]),
-            'api.replicate.com/*' => Http::response(self::prediction(['answer' => 'Hello.'])),
+            'openrouter.ai/*' => Http::sequence([
+                Http::response(status: 503), Http::response(self::say('Last.')), Http::response(self::say('First again.')),
+            ]),
+            'api.replicate.com/*' => Http::sequence([
+                Http::response(self::prediction(['answer' => 'Hello.'])),
+                Http::response(self::prediction(['answer' => 'Hello.'])),
+                Http::response(status: 503),
+            ]),
         ]);
 
         $this->assertSame('Hello.', $this->ask('Hi')->text());
         $this->assertSame('Hello.', $this->ask('Hi')->text());
         $this->assertCount(1, $this->sentTo('openrouter.ai'));
+        $this->assertSame('Last.', $this->ask('Hi')->text());
 
         $this->travel(61)->seconds();
-        $this->assertSame('I am back.', $this->ask('Hi')->text());
+        $this->assertSame('First again.', $this->ask('Hi')->text());
     }
 
     public function test_a_refusal_does_not_switch_the_provider_off(): void
